@@ -1,0 +1,6 @@
+{
+  "order": 2,
+  "temperature": 0.75,
+  "top_k": 20,
+  "auto_mode": true
+}

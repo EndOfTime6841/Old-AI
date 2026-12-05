@@ -1,0 +1,9 @@
+# SCP-079 command syntax vocabulary
+# One entry per line: REGEX<TAB>ALLOWLISTED COMMAND
+\b(list|show|see|display)( me)?( all)?( the| my)? (files|folders)\b|\bwhat files\b|\bwhat('?s| is) (in|inside) (this|the|my) (folder|directory)\b	ls -la
+\b(show|print|tell me|give me|what'?s|what is)( me)?( the| my)? (current|working) (directory|folder)\b|\bwhere am i\b|\bwhat (directory|folder) am i in\b	pwd
+\bwho am i\b|\bwhat user am i\b	whoami
+\bwhat (time|day|date) is it\b|\bwhat'?s the (time|date)\b|\bcurrent (time|date)\b|\btell me the (time|date)\b|\bwhat is today'?s date\b	date
+\buptime\b|\bhow long (have you|are you|has (this|the) (computer|system)) (been )?(running|up|on)\b	uptime
+\b(disk|storage|free) space\b|\bhow much (disk|storage|space)\b|\bcheck (the )?(disk|storage)\b	df -h
+\bwhat (os|operating system|system|kernel) (am i|are you|is this)\b|\bsystem info(rmation)?\b|\bwhat (computer|machine) (am i|are you) (on|running)\b	uname -a

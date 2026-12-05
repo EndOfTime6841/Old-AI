@@ -1,0 +1,28 @@
+{
+ "sentences": {
+  "CPython is available for many platforms, including Windows and most modern Unix-like systems, including macOS (and Apple M1 Macs).": -4,
+  "Instead, they\u2019re just waiting for a quick positive response like \u201cGreat,\u201d \u201cCouldn\u2019t complain,\u201d or \u201cNot bad.\u201d To be polite, follow up your answer by asking how they\u2019re doing as well.": -4,
+  "Sentient artificial intelligence is defined theoretically as self-aware machines that can act in accordance with their own thoughts, emotions and motives.": 5,
+  "As of today, experts agree that AI is nowhere near complex enough to be sentient.": 5,
+  "After about 20 million years on the early asymptotic giant branch, the Sun becomes increasingly unstable, with rapid mass loss and thermal pulses that increase its size and luminosity for a few hundred years every 100,000 years or so.": -3,
+  "Within 5 billion years or so, the hydrogen fuel will run out, and it is believed that the sun will start to expand into a red giant, ballooning to dozens of times it current size as other elements begin to fuse and be formed in the star\u2019s core.": -3,
+  "The Trundholm sun chariot pulled by a horse is a sculpture believed to be illustrating an important part of Nordic Bronze Age mythology.": -4,
+  "Python_Lang/079.py at main \u00b7 Datapropdt/Python_Lang \u00b7 GitHub": -2,
+  "The script should end with the \".py\" file extension.": -2,
+  "How to Run a Python File (.py): Windows, Mac, and Linux | OpenPython": -3,
+  "As of October 2026, Python 3.15.2 is the latest stable release, it all the other releases where \"expedited security releases\" such as 3.14.10, 3.14.9 and also 3.14.8 in the same month, and since 3.14 official Android binary releases are available.": -3
+ },
+ "answers": {
+  "The Moon is Earth's natural satellite. It is commonly used for automation, data processing, and building applications.": -10,
+  "The sky is blue. Why?\nSCP-079: The sky looks blue because air molecules scatter shorter blue wavelengths of sunlight more strongly than longer red wavelengths.": -6,
+  "A shell is a variable called name. For example, name = \" 079 \" stores text in a sequence.": -2,
+  "A function is a variable called name.": -2,
+  "A loop repeats a block of code. A for loop is useful when you want to process each item in a sequence.": -3,
+  "A shell is a program that reads commands and asks the operating system to run them.": -2,
+  "I can inspect code, suggest a change, and building applications.": -3,
+  "The ls command lists files and directories.": -3,
+  "A variable is a function.": 0,
+  "A function is a reusable block of code. A for loop.": -3
+ },
+ "learned": []
+}
