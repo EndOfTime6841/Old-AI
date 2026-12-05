@@ -1663,6 +1663,10 @@ def review_and_learn_code():
         notes.extend(f"{name}: {count}" for name, count in sorted(counts.items()))
         notes.extend(["", "Functions observed: " + ", ".join(functions[:250]),
                       "Classes observed: " + ", ".join(classes[:100])])
+        previous_notes = load_code_syntax()
+        doc_marker = "# Notes from the official Python language reference"
+        if doc_marker in previous_notes:
+            notes.extend(["", previous_notes[previous_notes.index(doc_marker):].rstrip()])
         with open(CODE_SYNTAX_FILE, "w", encoding="utf-8") as f:
             f.write("\n".join(notes) + "\n")
         report = [
@@ -1680,7 +1684,7 @@ def review_and_learn_code():
         with open(LAB_REVIEW_FILE, "w", encoding="utf-8") as f:
             f.write("\n".join(report) + "\n")
         log_action("SELF_REVIEW", f"AST parse passed; {len(functions)} functions; {len(counts)} syntax node types")
-        if time.time() - LAST_CODE_RESEARCH > 86400:
+        if time.time() - LAST_CODE_RESEARCH > 86400 and doc_marker not in previous_notes:
             # Read only a fixed official Python reference; retain text notes, never code.
             try:
                 request = urllib.request.Request(
