@@ -940,11 +940,7 @@ class WordModel:
 
     def generate(self, prompt, max_new=MAX_REPLY_TOKENS, temp=GEN_TEMP, top_k=TOP_K):
         all_tokens = tokenize(prompt)
-        # Do not let the final punctuation of the user's question contaminate
-        # the first response token. Start from the shared speaker prefix only.
-        marker = tokenize("\nSCP-079:")
-        if len(all_tokens) >= len(marker) and all_tokens[-len(marker):] == marker:
-            all_tokens = marker[:]
+        # Keep the full prompt so the user's question influences generation.
         generated = []
         for _ in range(max_new):
             choices = self.distribution(all_tokens)
@@ -1817,6 +1813,25 @@ def selftest():
         sample = WordModel(3)
         sample.train(STARTER_CORPUS)
         assert isinstance(sample.generate("Human: Hello, 079.\nSCP-079:"), str)
+
+        # Regression test: generation must retain the user's question as context.
+        prompt = "Human: beta question\nSCP-079:"
+        probe = WordModel(5)
+        probe.train(
+            "Human: alpha question\nSCP-079: red.\n"
+            "Human: beta question\nSCP-079: blue."
+        )
+        captured = {}
+
+        def capture_context(history):
+            captured["history"] = list(history)
+            return Counter({".": 1})
+
+        probe.distribution = capture_context
+        assert isinstance(probe.generate(prompt, max_new=1), str)
+        assert captured.get("history") == tokenize(prompt), (
+            "generation must retain the user's question"
+        )
         assert tokenize("a b.") == ["a", "b", "."]
         cleaned = clean_sentences("<SHELL>rm -rf x</SHELL> " + "This is a long enough sentence about testing the extractor. " * 2)
         assert cleaned and all("<" not in x and ">" not in x for x in cleaned)
