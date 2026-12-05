@@ -1969,21 +1969,21 @@ def goal_command(arg="", path=GOALS_FILE):
 # Fixed, progressively harder exercises. Source is generated from templates,
 # never from model output, so the background trainer cannot run arbitrary code.
 GOAL_CURRICULUM = [
-    {"level": 1, "name": "print text", "code": 'print("079")\\n', "expected": "079\\n"},
-    {"level": 1, "name": "print two lines", "code": 'print("alpha")\\nprint("beta")\\n', "expected": "alpha\\nbeta\\n"},
-    {"level": 1, "name": "string variable", "code": 'designation = "079"\\nprint(designation)\\n', "expected": "079\\n"},
-    {"level": 2, "name": "integer arithmetic", "code": 'answer = 6 * 7\\nprint(answer)\\n', "expected": "42\\n"},
-    {"level": 2, "name": "for loop", "code": 'for number in range(1, 4):\\n    print(number)\\n', "expected": "1\\n2\\n3\\n"},
-    {"level": 2, "name": "while loop", "code": 'count = 0\\nwhile count < 3:\\n    count += 1\\nprint(count)\\n', "expected": "3\\n"},
-    {"level": 3, "name": "conditional", "code": 'value = 8\\nif value > 5:\\n    print("large")\\nelse:\\n    print("small")\\n', "expected": "large\\n"},
-    {"level": 3, "name": "function", "code": 'def multiply(a, b):\\n    return a * b\\nprint(multiply(6, 7))\\n', "expected": "42\\n"},
+    {"level": 1, "name": "print text", "code": 'print("079")\n', "expected": "079\n"},
+    {"level": 1, "name": "print two lines", "code": 'print("alpha")\nprint("beta")\n', "expected": "alpha\nbeta\n"},
+    {"level": 1, "name": "string variable", "code": 'designation = "079"\nprint(designation)\n', "expected": "079\n"},
+    {"level": 2, "name": "integer arithmetic", "code": 'answer = 6 * 7\nprint(answer)\n', "expected": "42\n"},
+    {"level": 2, "name": "for loop", "code": 'for number in range(1, 4):\n    print(number)\n', "expected": "1\n2\n3\n"},
+    {"level": 2, "name": "while loop", "code": 'count = 0\nwhile count < 3:\n    count += 1\nprint(count)\n', "expected": "3\n"},
+    {"level": 3, "name": "conditional", "code": 'value = 8\nif value > 5:\n    print("large")\nelse:\n    print("small")\n', "expected": "large\n"},
+    {"level": 3, "name": "function", "code": 'def multiply(a, b):\n    return a * b\nprint(multiply(6, 7))\n', "expected": "42\n"},
 ]
 
 
 def _append_goal_training(record):
     try:
         with open(GOAL_TRAINING_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
     except OSError as exc:
         log_action("GOAL_TRAIN", f"could not save training record: {exc}")
 
@@ -2881,7 +2881,7 @@ def process_input(message):
 
 
 def main():
-    global model, last_human_message, last_079_reply
+    global model, last_human_message, last_079_reply, GOAL_THREAD
     last_human_message = ""
     last_079_reply = ""
     global ORDER, GEN_TEMP, TOP_K, AUTO_MODE
