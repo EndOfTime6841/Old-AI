@@ -2335,7 +2335,7 @@ def process_input(message):
         return ("Commands: train, teach Q | A, correct ANSWER, evolve [COUNT] (1-100), context, help, exit.\n"
                 "Learning: learn TOPIC, learn wiki TOPIC, knowledge, auto on/off, auto edit on/off.\n"
                 "Hands-free: direct on/off (no prompts, logged), log, history, clear history.\n"
-                "Lab (safe experiments in lab/): lab on/off, lab results, lab COMMAND (mkdir rmdir rm touch cp mv cat ls wc pwd).\n"
+                "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
                 "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, edit vocab (conversation words only).\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
