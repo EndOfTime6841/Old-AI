@@ -1903,7 +1903,7 @@ def save_goals(data, path=GOALS_FILE):
     temp = path + ".tmp"
     with open(temp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\\n")
+        f.write("\n")
     os.replace(temp, path)
 
 
@@ -1921,7 +1921,7 @@ def goal_command(arg="", path=GOALS_FILE):
             lines.append(f'{marker} {item.get("id")}. {item.get("title")}')
             if item.get("status") != "done":
                 lines.extend(f"    - {step}" for step in item.get("checks", []))
-        return "\\n".join(lines) if goals else "No goals are recorded. Use 'goal add TITLE'."
+        return "\n".join(lines) if goals else "No goals are recorded. Use 'goal add TITLE'."
     if action == "next":
         current = next((g for g in goals if g.get("status") == "active"), None)
         if current is None:
@@ -1931,8 +1931,8 @@ def goal_command(arg="", path=GOALS_FILE):
                 save_goals(data, path)
         if current is None:
             return "All recorded goals are complete. Add another with 'goal add TITLE'."
-        checks = "\\n".join(f"  {i}. {step}" for i, step in enumerate(current.get("checks", []), 1))
-        return f'CURRENT GOAL {current["id"]}: {current["title"]}\\n{current.get("description", "")}\\n{checks}\\nMark complete after verifying the work: goal done {current["id"]}.'
+        checks = "\n".join(f"  {i}. {step}" for i, step in enumerate(current.get("checks", []), 1))
+        return f'CURRENT GOAL {current["id"]}: {current["title"]}\n{current.get("description", "")}\n{checks}\nMark complete after verifying the work: goal done {current["id"]}.'
     if action == "done":
         if not value.isdigit():
             return "Use: goal done ID"
