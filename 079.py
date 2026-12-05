@@ -1309,8 +1309,22 @@ def command_intent(message):
     return None
 
 
+def local_project_request(message):
+    """Recognize questions about this running project; never auto-search these."""
+    text = message.strip().lower()
+    patterns = (
+        r"\\b(lab|laboratory|experiment|experiments|self.review|candidate file|python_syntax\\.txt|lab_custom\\.json)\\b",
+        r"\\b(shell|terminal|ish|command line|allowlist|allow list)\\b",
+        r"\\b(script|\\.py\\b|\\.js\\b|write code|make a program|run code|execute code)\\b",
+        r"\\b(this project|this program|this bot|079\\.py|my code|our code|the repo|repository)\\b",
+    )
+    return any(re.search(pattern, text) for pattern in patterns)
+
+
 def worth_searching(message):
-    """Only auto-search real questions, not greetings or chatter."""
+    """Only auto-search factual questions, never requests about the local project."""
+    if local_project_request(message):
+        return False
     text = message.strip()
     count = len(content_words(text))
     if QUESTION_START.match(text):
@@ -1846,11 +1860,37 @@ def lab_command(arg):
     if low == "instructions":
         items = load_lab_custom()["instructions"]
         return "\n".join(i["phrase"] + " -> " + " | ".join(i["steps"]) for i in items) or "No learned instructions yet."
+    if low in {"files", "list", "list files"}:
+        os.makedirs(LAB_DIR, exist_ok=True)
+        names = sorted(os.listdir(LAB_DIR))
+        return "Files in lab/:\n" + "\n".join(names) if names else "The lab/ folder is empty."
+
+    if low.startswith("read "):
+        name = arg.strip()[5:].strip().strip('"').strip("'")
+        allowed = {"self_review.txt", "079_candidate.py", "experiments.jsonl", "lab_custom.json"}
+        if not name or os.path.basename(name) != name or name not in allowed:
+            return "Use: lab read FILENAME. Allowed: " + ", ".join(sorted(allowed))
+        try:
+            with open(os.path.join(LAB_DIR, name), "r", encoding="utf-8", errors="replace") as f:
+                return f.read(12000) or "(file is empty)"
+        except OSError as exc:
+            return f"Could not read lab/{name}: {exc}"
+
+    if low == "inspect":
+        parts = []
+        for name in ("self_review.txt", "experiments.jsonl", "lab_custom.json"):
+            try:
+                with open(os.path.join(LAB_DIR, name), "r", encoding="utf-8", errors="replace") as f:
+                    parts.append(f"--- lab/{name} ---\\n{''.join(f.readlines()[-20:]).strip() or '(empty)'}")
+            except OSError:
+                parts.append(f"--- lab/{name} ---\\n(not created yet)")
+        return "\\n\\n".join(parts)[:12000]
+
     if low == "results":
         try:
             with open(EXPERIMENT_FILE, "r", encoding="utf-8") as f:
                 rows = [json.loads(line) for line in f.readlines()[-15:]]
-            return "\n".join(f"{r['cmd']} -> exit {r['exit']}" for r in rows) or "No experiments yet."
+            return "\\n".join(f"{r['cmd']} -> exit {r['exit']}" for r in rows) or "No experiments yet."
         except (OSError, ValueError, KeyError):
             return "No experiments yet."
     if low in {"", "status"}:
