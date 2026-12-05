@@ -37,6 +37,7 @@ SOURCE_FILE = os.path.join(BASE_DIR, "source.txt")  # trusted web sources, one b
 LAB_DIR = os.path.join(BASE_DIR, "lab")            # the only place experiments may touch
 EXPERIMENT_FILE = os.path.join(BASE_DIR, "experiments.jsonl")
 CODE_SYNTAX_FILE = os.path.join(BASE_DIR, "python_syntax.txt")  # generated Python learning notes
+GOALS_FILE = os.path.join(BASE_DIR, "goals.json")  # automatically initialized persistent objective queue
 LAB_CANDIDATE_FILE = os.path.join(LAB_DIR, "079_candidate.py")
 LAB_REVIEW_FILE = os.path.join(LAB_DIR, "self_review.txt")
 LAST_CODE_RESEARCH = 0
@@ -1873,6 +1874,90 @@ def review_and_learn_code():
         return False
 
 
+
+DEFAULT_GOALS = [
+    {"id": 1, "title": "Code a Python Hello World program", "description": "Create a small Python script that prints Hello, world!, run it, and record what was learned.", "status": "pending", "checks": ["Create hello_world.py in lab/", "Run it in the lab", "Record the result and explain print()"]},
+    {"id": 2, "title": "Practice using Python pip libraries", "description": "Learn package installation and imports; test a small, reputable library example.", "status": "pending", "checks": ["Learn pip install and import basics", "Choose a library and inspect its purpose and license", "Ask for approval before installing", "Run a small example in lab/ and record the result"]},
+    {"id": 3, "title": "Learn JavaScript", "description": "Learn JavaScript fundamentals and write a small program that runs with Node.js.", "status": "pending", "checks": ["Learn variables, strings, arrays, functions, and conditionals", "Create hello.js in lab/", "Run it with Node.js in lab/", "Record concepts and test results"]},
+    {"id": 4, "title": "Compress context and vocabulary to remember much more", "description": "Research and test memory compression, deduplication, summaries, indexing, and retrieval while preserving original data.", "status": "pending", "checks": ["Measure current memory-file sizes and duplicate rates", "Prototype deduplication and indexed retrieval", "Compare compressed size and answer quality", "Keep originals and document information loss"]}
+]
+
+
+def load_goals(path=GOALS_FILE):
+    """Load persistent goals, creating the starter queue automatically when absent."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("goals"), list):
+            return data
+    except (OSError, ValueError, TypeError):
+        pass
+    data = {"version": 1, "next_id": 5, "goals": [dict(g, checks=list(g["checks"])) for g in DEFAULT_GOALS]}
+    save_goals(data, path)
+    return data
+
+
+def save_goals(data, path=GOALS_FILE):
+    """Atomically persist goal state."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\\n")
+    os.replace(temp, path)
+
+
+def goal_command(arg="", path=GOALS_FILE):
+    """Show and update the persistent objective queue; completion is evidence-based."""
+    data = load_goals(path)
+    goals = data["goals"]
+    parts = arg.strip().split(maxsplit=1) if arg.strip() else []
+    action = parts[0].lower() if parts else "list"
+    value = parts[1].strip() if len(parts) > 1 else ""
+    if action in {"list", "show"}:
+        lines = ["OBJECTIVE QUEUE"]
+        for item in goals:
+            marker = {"pending": "[ ]", "active": "[>]", "done": "[x]"}.get(item.get("status"), "[?]")
+            lines.append(f'{marker} {item.get("id")}. {item.get("title")}')
+            if item.get("status") != "done":
+                lines.extend(f"    - {step}" for step in item.get("checks", []))
+        return "\\n".join(lines) if goals else "No goals are recorded. Use 'goal add TITLE'."
+    if action == "next":
+        current = next((g for g in goals if g.get("status") == "active"), None)
+        if current is None:
+            current = next((g for g in goals if g.get("status") == "pending"), None)
+            if current is not None:
+                current["status"] = "active"
+                save_goals(data, path)
+        if current is None:
+            return "All recorded goals are complete. Add another with 'goal add TITLE'."
+        checks = "\\n".join(f"  {i}. {step}" for i, step in enumerate(current.get("checks", []), 1))
+        return f'CURRENT GOAL {current["id"]}: {current["title"]}\\n{current.get("description", "")}\\n{checks}\\nMark complete after verifying the work: goal done {current["id"]}.'
+    if action == "done":
+        if not value.isdigit():
+            return "Use: goal done ID"
+        target = next((g for g in goals if g.get("id") == int(value)), None)
+        if target is None:
+            return f"No goal with ID {value}."
+        if target.get("status") == "done":
+            return f'Goal {value} is already complete.'
+        target["status"] = "done"
+        next_goal = next((g for g in goals if g.get("status") == "pending"), None)
+        if next_goal is not None:
+            next_goal["status"] = "active"
+        save_goals(data, path)
+        return f'Completed goal {value}: {target["title"]}. ' + (f'Next goal: {next_goal["id"]} - {next_goal["title"]}.' if next_goal else "All goals are complete.")
+    if action == "add":
+        if len(value) < 4:
+            return "Use: goal add a descriptive objective"
+        new_id = int(data.get("next_id", max([g.get("id", 0) for g in goals] + [0]) + 1))
+        goals.append({"id": new_id, "title": value[:160], "description": "Define measurable steps, run a small experiment, and record evidence.", "status": "pending", "checks": ["Define a measurable success test", "Run a small experiment", "Record results and limitations"]})
+        data["next_id"] = new_id + 1
+        save_goals(data, path)
+        return f"Added goal {new_id}: {value[:160]}."
+    return "Goal commands: goals | goal next | goal done ID | goal add TITLE"
+
+
 def lab_loop():
     while not LAB_STOP.wait(LAB_INTERVAL):
         try:
@@ -2251,6 +2336,15 @@ def selftest():
         assert not is_trusted_source("https://example.com/article", [("en.wikipedia.org", "/")])
         assert not is_trusted_source("http://en.wikipedia.org/wiki/Quasar", [("en.wikipedia.org", "/")])
         assert os.path.basename(CODE_SYNTAX_FILE) == "python_syntax.txt" and callable(review_and_learn_code)
+        assert len(DEFAULT_GOALS) == 4
+        test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
+        if os.path.exists(test_goal_path):
+            os.remove(test_goal_path)
+        assert len(load_goals(test_goal_path)["goals"]) == 4
+        assert "CURRENT GOAL 1" in goal_command("next", test_goal_path)
+        assert "Completed goal 1" in goal_command("done 1", test_goal_path)
+        assert next(g for g in load_goals(test_goal_path)["goals"] if g["id"] == 2)["status"] == "active"
+        os.remove(test_goal_path)
         assert command_intent("run notes.py") == "python3 notes.py" and command_intent("hello there") is None
         assert not worth_searching("hello there friend") and worth_searching("what is a quasar?")
         with open(__file__, "r", encoding="utf-8") as f:
@@ -2265,6 +2359,10 @@ def selftest():
 def process_input(message):
     global model, last_human_message, last_079_reply, AUTO_MODE, AUTO_EDIT, DIRECT_MODE
     command = message.strip().lower()
+    if command == "goals":
+        return goal_command("list")
+    if command == "goal" or command.startswith("goal "):
+        return goal_command(message.strip()[4:].strip())
     if command.startswith("shell "):
         return run_shell_command(message.strip()[6:])
     if command.startswith("web search "):
@@ -2533,6 +2631,7 @@ def main():
     load_history()
     ensure_vocab_files()
     ensure_source_file()
+    load_goals()  # create the starter objective queue on first startup
     print("[BOOT] Loading SCP-079 word model...")
     model = train_model(ORDER)
     print("\n[SCP-079 ONLINE] Commands: train | teach Q | A | correct ANSWER | evolve [COUNT] | self help | shell COMMAND | web search QUERY | context | help | exit")
