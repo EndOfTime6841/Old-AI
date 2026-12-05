@@ -2031,6 +2031,9 @@ def auto_goal_worker():
             exercise = random.choice([x for x in GOAL_CURRICULUM if x["level"] <= level])
             passed, actual, reason = run_goal_exercise(exercise)
             reward = 10 if passed else -5
+            # Reload before saving so a concurrently created user task is preserved.
+            data = load_goals()
+            progress = data.setdefault("auto_training", {"level": level, "streak": 0, "score": 0, "runs": 0})
             progress["runs"] = int(progress.get("runs", 0)) + 1
             progress["score"] = int(progress.get("score", 0)) + reward
             progress["streak"] = int(progress.get("streak", 0)) + 1 if passed else 0
@@ -2585,6 +2588,7 @@ def selftest():
         assert len(DEFAULT_GOALS) == 4
         assert len(GOAL_CURRICULUM) >= 6 and all("expected" in item and "code" in item for item in GOAL_CURRICULUM)
         assert callable(run_goal_exercise) and callable(auto_goal_command)
+        assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "the first expected-result exercise must pass"
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
         if os.path.exists(test_goal_path):
             os.remove(test_goal_path)
