@@ -1042,7 +1042,7 @@ class WordModel:
             all_tokens.append(next_token)
             if len(generated) >= 12 and next_token in {".", "!", "?"}:  # vocabulary text has no end marker
                 break
-            if len(generated) >= 3 and generated[-3:] == ["\n", "Human", ":"]:
+            if len(generated) >= 3 and generated[-3] == "\n" and generated[-2] in {"user", "079", "Human", "SCP-079"} and generated[-1] == ":":
                 generated = generated[:-3]
                 break
         return detokenize(generated).strip()
@@ -1097,10 +1097,24 @@ def load_code_syntax():
         return ""
 
 
+def normalize_dialogue_corpus(text):
+    """Use only user:/079: speaker labels and discard full-line comments."""
+    lines = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if re.match(r"^\s*Human\s*:", line, flags=re.I):
+            line = re.sub(r"^\s*Human\s*:", "user:", line, count=1, flags=re.I)
+        elif re.match(r"^\s*SCP-079\s*:", line, flags=re.I):
+            line = re.sub(r"^\s*SCP-079\s*:", "079:", line, count=1, flags=re.I)
+        lines.append(line)
+    return "\n".join(lines).strip() + "\n"
+
+
 def load_corpus():
     ensure_data_file()
     with open(DATA_FILE, "r", encoding="utf-8") as f:
-        return f.read()
+        return normalize_dialogue_corpus(f.read())
 
 
 def train_model(order=ORDER):
@@ -1125,7 +1139,7 @@ def evolve_model():
     text = load_corpus()
     lines = text.splitlines(keepends=True)
     if len(lines) < 8:
-        print("[EVOLVE] Add more Human:/SCP-079: examples before evolving.")
+        print("[EVOLVE] Add more user:/079: examples before evolving.")
         return False
     split = max(1, int(len(lines) * 0.85))
     train_text = "".join(lines[:split])
@@ -1437,7 +1451,7 @@ def unteach_pair(term):
     if len(term) < 3 or term.lower() in STOPWORDS:
         return "Use: unteach WORD_OR_PHRASE (at least 3 letters, not a common word)."
     text = load_corpus()
-    pattern = re.compile(r"(?ms)^Human:\s*(.*?)\nSCP-079:\s*(.*?)(?=\nHuman:|\Z)\n?")
+    pattern = re.compile(r"(?ms)^user:\s*(.*?)\n079:\s*(.*?)(?=\nuser:|\Z)\n?")
     hits = [m for m in pattern.finditer(text) if term.lower() in m.group(1).lower()]
     if not hits:
         return f"No taught example has a question containing '{term}'."
@@ -1869,10 +1883,10 @@ def run_patch_action(reply):
 
 
 def retrieve_answer(message):
-    """Reuse a relevant Human/SCP-079 example when one closely matches."""
+    """Reuse a relevant user/079 example when one closely matches."""
     text = load_corpus()
     pairs = re.findall(
-        r"(?ms)^Human:\s*(.*?)\nSCP-079:\s*(.*?)(?=\nHuman:|\Z)",
+        r"(?ms)^user:\s*(.*?)\n079:\s*(.*?)(?=\nuser:|\Z)",
         text,
     )
     def words(value):
@@ -1912,7 +1926,7 @@ def save_training_pair(question, answer):
     question = question.replace("\r", " ").replace("\n", " ")
     answer = answer.replace("\r", " ").replace("\n", " ")
     with open(DATA_FILE, "a", encoding="utf-8") as f:
-        f.write(f"\nHuman: {question}\nSCP-079: {answer}\n")
+        f.write(f"\nuser: {question}\n079: {answer}\n")
     log_event("LEARN", f"saved approved example for: {question[:120]}")
     if AUTO_TRAIN_AFTER_TEACH:
         global model, TEACH_COUNT
@@ -2010,14 +2024,14 @@ def selftest():
     try:
         sample = WordModel(3)
         sample.train(STARTER_CORPUS)
-        assert isinstance(sample.generate("Human: Hello, 079.\nSCP-079:"), str)
+        assert isinstance(sample.generate("user: Hello, 079.\n079:"), str)
 
         # Regression test: generation must retain the user's question as context.
-        prompt = "Human: beta question\nSCP-079:"
+        prompt = "user: beta question\n079:"
         probe = WordModel(5)
         probe.train(
-            "Human: alpha question\nSCP-079: red.\n"
-            "Human: beta question\nSCP-079: blue."
+            "user: alpha question\n079: red.\n"
+            "user: beta question\n079: blue."
         )
         captured = {}
 
@@ -2031,6 +2045,9 @@ def selftest():
             "generation must retain the user's question"
         )
         assert tokenize("a b.") == ["a", "b", "."]
+        assert normalize_dialogue_corpus("# ignore this comment\nHuman: hi\nSCP-079: hello\n") == "user: hi\n079: hello\n"
+        pairs = re.findall(r"(?ms)^user:\s*(.*?)\n079:\s*(.*?)(?=\nuser:|\Z)", normalize_dialogue_corpus("Human: hi\nSCP-079: hello"))
+        assert pairs == [("hi", "hello")], "legacy labels must normalize into one user/079 exchange"
         cleaned = clean_sentences("<SHELL>rm -rf x</SHELL> " + "This is a long enough sentence about testing the extractor. " * 2)
         assert cleaned and all("<" not in x and ">" not in x for x in cleaned)
         assert callable(log_code_change) and callable(run_patch_action) and callable(learn_from_wikipedia) and callable(log_action) and callable(contextual_query) and callable(apply_vote)
@@ -2257,7 +2274,7 @@ def process_input(message):
                 "shell COMMAND (APK: shell apk list/update/check/allow/add); web search QUERY. Shell commands are restricted and sensitive actions ask for approval.")
 
     last_human_message = message.strip()
-    prompt = f"Human: {message.strip()}\nSCP-079:"
+    prompt = f"user: {message.strip()}\n079:"
     # Prefer a close example from the conversation corpus; generate a new
     # continuation only when no sufficiently similar example exists.
     rewritten = internal_intent(message)
@@ -2269,7 +2286,7 @@ def process_input(message):
         last_079_reply = reply
         LAST_RESPONSE.update(kind="command", question=message.strip(), answer=reply, sentences=[])
         remember_turn(message, message.strip(), reply)
-        log_event("CHAT", f"Human: {message.strip()} | ran: {cmd_line}")
+        log_event("CHAT", f"user: {message.strip()} | ran: {cmd_line}")
         return reply
     from_web = False
     query, anchor, focus = contextual_query(message)
@@ -2302,7 +2319,7 @@ def process_input(message):
     if not from_web:  # conversational text cannot directly execute commands
         run_patch_action(reply)
     remember_turn(message, anchor, reply)
-    log_event("CHAT", f"Human: {message.strip()} | SCP-079: {reply[:300]}")
+    log_event("CHAT", f"user: {message.strip()} | 079: {reply[:300]}")
     return reply
 
 
@@ -2322,7 +2339,7 @@ def main():
     print(f"Auto mode: {'ON' if AUTO_MODE else 'OFF'} (remembered). Auto edit and direct mode start OFF each session.\n")
     while True:
         try:
-            user_text = input("Human: ").strip()
+            user_text = input("user: ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\n[SCP-079 OFFLINE]")
             break
@@ -2332,7 +2349,7 @@ def main():
             print("[SCP-079 OFFLINE]")
             break
         answer = process_input(user_text)
-        print(f"SCP-079: {answer}\n")
+        print(f"079: {answer}\n")
 
 
 if __name__ == "__main__":
