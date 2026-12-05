@@ -1313,12 +1313,29 @@ def local_project_request(message):
     """Recognize questions about this running project; never auto-search these."""
     text = message.strip().lower()
     patterns = (
-        r"\\b(lab|laboratory|experiment|experiments|self.review|candidate file|python_syntax\\.txt|lab_custom\\.json)\\b",
-        r"\\b(shell|terminal|ish|command line|allowlist|allow list)\\b",
-        r"\\b(script|\\.py\\b|\\.js\\b|write code|make a program|run code|execute code)\\b",
-        r"\\b(this project|this program|this bot|079\\.py|my code|our code|the repo|repository)\\b",
+        r"\b(lab|laboratory|experiment|experiments|self.review|candidate file|python_syntax\.txt|lab_custom\.json)\\b",
+        r"\b(shell|terminal|ish|command line|allowlist|allow list)\\b",
+        r"\b(script|\.py\\b|\.js\\b|write code|make a program|run code|execute code)\\b",
+        r"\b(this project|this program|this bot|079\.py|my code|our code|the repo|repository)\\b",
     )
     return any(re.search(pattern, text) for pattern in patterns)
+
+
+def lab_natural_intent(message):
+    """Route natural-language requests about our lab to local lab files."""
+    text = message.strip().lower()
+    if re.search(r"\b(lab|laboratory|our experiments|lab activities)\b", text):
+        if re.search(r"\b(file|files|folder|directory|list)\b", text):
+            return "files"
+        if re.search(r"\b(review|reviewed|self.review|candidate|python syntax|code review)\b", text):
+            return "review" if re.search(r"\b(review|reviewed|code review)\b", text) else "inspect"
+        if re.search(r"\b(read|open|show|inspect|look at|look into|check)\b", text):
+            if "result" in text or "experiment" in text or "activity" in text:
+                return "results"
+            return "inspect"
+        if re.search(r"\b(what happened|what did you do|what have you done|results|outcomes)\b", text):
+            return "results"
+    return None
 
 
 def worth_searching(message):
@@ -2157,6 +2174,9 @@ def process_input(message):
     flush_lab_facts()
     if command == "lab" or command.startswith("lab "):
         return lab_command(message.strip()[3:].strip())
+    local_lab_action = lab_natural_intent(message)
+    if local_lab_action:
+        return lab_command(local_lab_action)
     vote = parse_vote(command)
     if vote is not None:
         if vote == 0:
