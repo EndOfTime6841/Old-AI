@@ -505,6 +505,48 @@ def fetch_page_text(url, limit=600_000):
     return "".join(parser.parts)
 
 
+def fetch_vocab_text(url, max_bytes=10_000_000):
+    """Fetch a plain-text corpus from a trusted HTTPS source and append it to vocab.txt."""
+    if not is_trusted_source(url):
+        raise ValueError("URL is not listed in source.txt")
+    if not is_public_http_url(url):
+        raise ValueError("blocked non-public or non-HTTPS URL")
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": UA, "Accept": "text/plain,text/markdown,application/octet-stream"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        final_url = response.geturl()
+        if not is_trusted_source(final_url) or not is_public_http_url(final_url):
+            raise ValueError("redirected URL is not listed in source.txt")
+        content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        is_txt_path = urllib.parse.urlparse(final_url).path.lower().endswith(".txt")
+        if content_type not in {"text/plain", "text/markdown"} and not (content_type == "application/octet-stream" and is_txt_path):
+            raise ValueError(f"expected a plain-text file, received {content_type or 'unknown'}")
+        raw = response.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"file exceeds the {max_bytes // 1_000_000} MB download limit")
+    charset = "utf-8"
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            charset = response.headers.get_content_charset() or "utf-8"
+    except Exception:
+        pass
+    text = raw.decode(charset, errors="replace").replace("\\x00", "")
+    text = text.replace("\\r\\n", "\\n").replace("\\r", "\\n").strip()
+    if not text or len(text) < 20:
+        raise ValueError("the downloaded text file is empty or too short")
+    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\\n\\t")
+    if control_count / max(1, len(text)) > 0.01:
+        raise ValueError("the downloaded file does not look like plain text")
+    ensure_vocab_files()
+    with open(VOCAB_FILE, "a", encoding="utf-8") as output:
+        output.write("\\n\\n" + text + "\\n")
+    token_count = len(tokenize(text))
+    log_event("VOCAB_FETCH", f"url={final_url[:300]} bytes={len(raw)} tokens={token_count}")
+    return len(raw), token_count
+
+
 def clean_sentences(text):
     """Split page text into plain, reasonably sized sentences."""
     text = re.sub(r"[<>]", " ", text)  # neutralise <SHELL> or HTML-like tags
@@ -2170,7 +2212,9 @@ def selftest():
         assert pairs == [("hi", "hello")], "legacy labels must normalize into one user/079 exchange"
         cleaned = clean_sentences("<SHELL>rm -rf x</SHELL> " + "This is a long enough sentence about testing the extractor. " * 2)
         assert cleaned and all("<" not in x and ">" not in x for x in cleaned)
-        assert callable(log_code_change) and callable(run_patch_action) and callable(learn_from_wikipedia) and callable(log_action) and callable(contextual_query) and callable(apply_vote)
+        assert callable(log_code_change) and callable(run_patch_action) and callable(learn_from_wikipedia) and callable(fetch_vocab_text) and callable(log_action) and callable(contextual_query) and callable(apply_vote)
+        assert not is_trusted_source("https://example.com/file.txt", sources=[("en.wikipedia.org", "/")])
+        assert is_trusted_source("https://en.wikipedia.org/wiki/Test", sources=[("en.wikipedia.org", "/")])
         assert local_project_request("What happened in the lab?"), "lab questions must not auto-search"
         assert local_project_request("Can you write a Python script?"), "script requests must not auto-search"
         assert local_project_request("What does shell do?"), "shell questions must not auto-search"
@@ -2323,8 +2367,8 @@ def process_input(message):
             tokens = len(tokenize(" ".join(load_vocab().split())))
             return (f"vocab.txt holds about {tokens} tokens (I use the newest {MAX_VOCAB_TOKENS}). "
                     f"My trained vocabulary is {len(model.vocab)} distinct tokens.\n"
-                    "Add text: vocab paste (then paste, end with END) | vocab wiki TOPIC[, TOPIC2] | vocab add TEXT | "
-                    "edit vocab | vocab clear. I retrain automatically.")
+                    "Add text: vocab paste (then paste, end with END) | vocab wiki TOPIC[, TOPIC2] | vocab fetch HTTPS_URL | "
+                    "vocab add TEXT | edit vocab | vocab clear. Fetch accepts trusted plain-text URLs from source.txt (10 MB max). I retrain automatically.")
         if low.startswith("add "):
             with open(VOCAB_FILE, "a", encoding="utf-8") as f:
                 f.write(arg[4:].strip() + "\n")
@@ -2345,6 +2389,17 @@ def process_input(message):
                 f.write("\n".join(lines)[:1_000_000] + "\n")
             model = train_model(ORDER)
             return f"Added {len(lines)} lines to vocab.txt and retrained."
+        if low.startswith("fetch "):
+            url = arg[6:].strip()
+            if not url:
+                return "Use: vocab fetch HTTPS_URL (the URL's host must be listed in source.txt)."
+            try:
+                byte_count, token_count = fetch_vocab_text(url)
+            except Exception as exc:
+                return f"Vocabulary fetch failed: {type(exc).__name__}: {exc}"
+            model = train_model(ORDER)
+            return (f"Fetched {byte_count:,} bytes ({token_count:,} tokens) into vocab.txt "
+                    "and retrained the model.")
         if low.startswith("wiki"):
             topics = [t.strip() for t in arg[4:].split(",") if t.strip()][:10]
             if not topics:
