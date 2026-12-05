@@ -2446,7 +2446,7 @@ def process_input(message):
                 "Learning: learn TOPIC, learn wiki TOPIC, knowledge, auto on/off, auto edit on/off.\n"
                 "Hands-free: direct on/off (no prompts, logged), log, history, clear history.\n"
                 "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
-                "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, edit vocab (conversation words only).\n"
+                "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, vocab fetch HTTPS_URL (trusted plain text, 10 MB max), edit vocab (conversation words only).\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
