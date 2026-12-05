@@ -63,6 +63,10 @@ LAB_INTERVAL = 7          # seconds between background experiments
 LAB_FACTS = []             # facts found by the background thread, saved to knowledge by the main thread
 LAB_STOP = threading.Event()
 LAB_THREAD = None
+GOAL_INTERVAL = 20
+GOAL_THREAD = None
+GOAL_STOP = threading.Event()
+GOAL_TRAINING_FILE = os.path.join(BASE_DIR, "goal_training.jsonl")
 MAX_VOCAB_TOKENS = 300000  # newest tokens kept, so iSH does not run out of memory
 
 ORDER = 4
@@ -85,7 +89,7 @@ MAX_KNOWLEDGE = 20000      # sentences kept in knowledge.jsonl
 # Commands are parsed and executed without shell=True. Never add sh, bash, eval,
 # arbitrary command strings, or unrestricted filesystem deletion here.
 READ_COMMANDS = {"pwd", "ls", "whoami", "uname", "date", "uptime", "df", "cat", "head", "tail", "wc"}
-CONFIG_DEFAULTS = {"order": ORDER, "temperature": GEN_TEMP, "top_k": TOP_K, "auto_mode": False}
+CONFIG_DEFAULTS = {"order": ORDER, "temperature": GEN_TEMP, "top_k": TOP_K, "auto_mode": False, "auto_goal": False}
 
 STARTER_CORPUS = r'''# SCP-079 WORD MODEL STARTER CORPUS
 # Dialogue format: user: for human input; 079: for SCP-079 responses.
@@ -305,6 +309,7 @@ def load_config():
     config["temperature"] = max(0.15, min(2.0, float(config["temperature"])))
     config["top_k"] = max(1, min(20, int(config["top_k"])))
     config["auto_mode"] = bool(config["auto_mode"])
+    config["auto_goal"] = bool(config.get("auto_goal", False))
     return config
 
 
@@ -1961,6 +1966,120 @@ def goal_command(arg="", path=GOALS_FILE):
     return "Goal commands: goals | goal next | goal done ID | goal add TITLE"
 
 
+# Fixed, progressively harder exercises. Source is generated from templates,
+# never from model output, so the background trainer cannot run arbitrary code.
+GOAL_CURRICULUM = [
+    {"level": 1, "name": "print text", "code": 'print("079")\\n', "expected": "079\\n"},
+    {"level": 1, "name": "print two lines", "code": 'print("alpha")\\nprint("beta")\\n', "expected": "alpha\\nbeta\\n"},
+    {"level": 1, "name": "string variable", "code": 'designation = "079"\\nprint(designation)\\n', "expected": "079\\n"},
+    {"level": 2, "name": "integer arithmetic", "code": 'answer = 6 * 7\\nprint(answer)\\n', "expected": "42\\n"},
+    {"level": 2, "name": "for loop", "code": 'for number in range(1, 4):\\n    print(number)\\n', "expected": "1\\n2\\n3\\n"},
+    {"level": 2, "name": "while loop", "code": 'count = 0\\nwhile count < 3:\\n    count += 1\\nprint(count)\\n', "expected": "3\\n"},
+    {"level": 3, "name": "conditional", "code": 'value = 8\\nif value > 5:\\n    print("large")\\nelse:\\n    print("small")\\n', "expected": "large\\n"},
+    {"level": 3, "name": "function", "code": 'def multiply(a, b):\\n    return a * b\\nprint(multiply(6, 7))\\n', "expected": "42\\n"},
+]
+
+
+def _append_goal_training(record):
+    try:
+        with open(GOAL_TRAINING_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\\n")
+    except OSError as exc:
+        log_action("GOAL_TRAIN", f"could not save training record: {exc}")
+
+
+def run_goal_exercise(exercise):
+    """Run one fixed Python exercise and compare exact output with its target."""
+    os.makedirs(LAB_DIR, exist_ok=True)
+    fd, script_path = tempfile.mkstemp(prefix="goal-", suffix=".py", dir=LAB_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(exercise["code"])
+        try:
+            result = subprocess.run(
+                [sys.executable, script_path], cwd=LAB_DIR,
+                capture_output=True, text=True, timeout=5, check=False,
+                env={"PATH": os.environ.get("PATH", ""), "HOME": LAB_DIR,
+                     "TMPDIR": LAB_DIR, "PYTHONIOENCODING": "utf-8"}
+            )
+            actual = result.stdout
+            passed = result.returncode == 0 and actual == exercise["expected"]
+            error = (result.stderr or "").strip()[-1000:]
+            reason = "Exact expected output matched." if passed else (
+                f"Exit={result.returncode}; output matched={actual == exercise['expected']}; {error}"
+            )
+            return passed, actual, reason
+        except subprocess.TimeoutExpired:
+            return False, "", "Execution timed out after 5 seconds."
+        except OSError as exc:
+            return False, "", f"Could not execute exercise: {type(exc).__name__}: {exc}"
+    finally:
+        try:
+            os.remove(script_path)
+        except OSError:
+            pass
+
+
+def auto_goal_worker():
+    """Background curriculum runner; unlocks harder tasks after verified success."""
+    data = load_goals()
+    progress = data.setdefault("auto_training", {"level": 1, "streak": 0, "score": 0, "runs": 0})
+    save_goals(data)
+    while not GOAL_STOP.wait(GOAL_INTERVAL):
+        try:
+            level = max(1, min(3, int(progress.get("level", 1))))
+            exercise = random.choice([x for x in GOAL_CURRICULUM if x["level"] <= level])
+            passed, actual, reason = run_goal_exercise(exercise)
+            reward = 10 if passed else -5
+            progress["runs"] = int(progress.get("runs", 0)) + 1
+            progress["score"] = int(progress.get("score", 0)) + reward
+            progress["streak"] = int(progress.get("streak", 0)) + 1 if passed else 0
+            if progress["streak"] >= 5 and level < 3:
+                progress["level"] = level + 1
+                progress["streak"] = 0
+                reason += f" Level {level + 1} unlocked."
+            data["auto_training"] = progress
+            save_goals(data)
+            _append_goal_training({
+                "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "level": level, "exercise": exercise["name"], "code": exercise["code"],
+                "expected": exercise["expected"], "actual": actual, "passed": passed,
+                "reward": reward, "score": progress["score"], "reason": reason
+            })
+            log_action("GOAL_TRAIN", f"level={level} exercise={exercise['name']} passed={passed} reward={reward} score={progress['score']}")
+        except Exception as exc:
+            log_action("GOAL_TRAIN", f"worker error: {type(exc).__name__}: {exc}")
+
+
+def auto_goal_command(arg):
+    """Toggle and report the persistent background goal trainer."""
+    global GOAL_THREAD
+    value = arg.strip().lower()
+    config = load_config()
+    running = GOAL_THREAD is not None and GOAL_THREAD.is_alive()
+    if value in {"on", "start"}:
+        config["auto_goal"] = True
+        save_config(config)
+        if not running:
+            GOAL_STOP.clear()
+            GOAL_THREAD = threading.Thread(target=auto_goal_worker, name="079-auto-goals", daemon=True)
+            GOAL_THREAD.start()
+        return "Automatic goal training ON. This setting is saved and resumes on next startup."
+    if value in {"off", "stop"}:
+        config["auto_goal"] = False
+        save_config(config)
+        GOAL_STOP.set()
+        return "Automatic goal training OFF. The setting is saved."
+    if value in {"", "status"}:
+        data = load_goals()
+        progress = data.get("auto_training", {})
+        return (f"Automatic goal training: {'ON' if config.get('auto_goal') else 'OFF'} "
+                f"(worker {'running' if running else 'stopped'}). Level {progress.get('level', 1)}; "
+                f"streak {progress.get('streak', 0)}/5; reward score {progress.get('score', 0)}; "
+                f"exercises {progress.get('runs', 0)}. Details: goal_training.jsonl.")
+    return "Use: auto goal on | auto goal off | auto goal status"
+
+
 def lab_loop():
     while not LAB_STOP.wait(LAB_INTERVAL):
         try:
@@ -2464,6 +2583,8 @@ def selftest():
         assert not is_trusted_source("http://en.wikipedia.org/wiki/Quasar", [("en.wikipedia.org", "/")])
         assert os.path.basename(CODE_SYNTAX_FILE) == "python_syntax.txt" and callable(review_and_learn_code)
         assert len(DEFAULT_GOALS) == 4
+        assert len(GOAL_CURRICULUM) >= 6 and all("expected" in item and "code" in item for item in GOAL_CURRICULUM)
+        assert callable(run_goal_exercise) and callable(auto_goal_command)
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
         if os.path.exists(test_goal_path):
             os.remove(test_goal_path)
@@ -2486,6 +2607,13 @@ def selftest():
 def process_input(message):
     global model, last_human_message, last_079_reply, AUTO_MODE, AUTO_EDIT, DIRECT_MODE
     command = message.strip().lower()
+    if command.startswith("task "):
+        task_text = message.strip()[5:].strip()
+        if len(task_text) < 4:
+            return "Use: task describe the objective in plain text"
+        return goal_command("add " + task_text)
+    if command == "auto goal" or command.startswith("auto goal "):
+        return auto_goal_command(message.strip()[9:].strip())
     if command == "goals":
         return goal_command("list")
     if command == "goal" or command.startswith("goal "):
@@ -2692,7 +2820,8 @@ def process_input(message):
                 "Release candidates: candidate test (syntax + self-test in a disposable workspace), candidate upgrade (requires passing test + typed confirmation).\n"
                 "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, vocab fetch HTTPS_URL (trusted plain text, 10 MB max), edit vocab (conversation words only).\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
-                "Objectives: goals, goal next, goal done ID, goal add TITLE. goals.json is created automatically.\n"
+                "Objectives: goals, goal next, goal done ID, goal add TITLE, task DESCRIPTION.\n"
+                "Background training: auto goal on/off/status (saved); results in goal_training.jsonl.\n"
                 "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
@@ -2763,6 +2892,10 @@ def main():
     ensure_vocab_files()
     ensure_source_file()
     load_goals()  # create the starter objective queue on first startup
+    if config.get("auto_goal", False):
+        GOAL_STOP.clear()
+        GOAL_THREAD = threading.Thread(target=auto_goal_worker, name="079-auto-goals", daemon=True)
+        GOAL_THREAD.start()
     print("[BOOT] Loading SCP-079 word model...")
     model = train_model(ORDER)
     print("\n[SCP-079 ONLINE] Commands: train | teach Q | A | correct ANSWER | evolve [COUNT] | self help | shell COMMAND | web search QUERY | context | help | exit")
