@@ -523,29 +523,23 @@ def fetch_vocab_text(url, max_bytes=10_000_000):
         is_txt_path = urllib.parse.urlparse(final_url).path.lower().endswith(".txt")
         if content_type not in {"text/plain", "text/markdown"} and not (content_type == "application/octet-stream" and is_txt_path):
             raise ValueError(f"expected a plain-text file, received {content_type or 'unknown'}")
+        charset = response.headers.get_content_charset() or "utf-8"
         raw = response.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise ValueError(f"file exceeds the {max_bytes // 1_000_000} MB download limit")
-    charset = "utf-8"
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            charset = response.headers.get_content_charset() or "utf-8"
-    except Exception:
-        pass
-    text = raw.decode(charset, errors="replace").replace("\\x00", "")
-    text = text.replace("\\r\\n", "\\n").replace("\\r", "\\n").strip()
+    text = raw.decode(charset, errors="replace").replace("\x00", "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text or len(text) < 20:
         raise ValueError("the downloaded text file is empty or too short")
-    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\\n\\t")
+    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\n\t")
     if control_count / max(1, len(text)) > 0.01:
         raise ValueError("the downloaded file does not look like plain text")
     ensure_vocab_files()
     with open(VOCAB_FILE, "a", encoding="utf-8") as output:
-        output.write("\\n\\n" + text + "\\n")
+        output.write("\n\n" + text + "\n")
     token_count = len(tokenize(text))
     log_event("VOCAB_FETCH", f"url={final_url[:300]} bytes={len(raw)} tokens={token_count}")
     return len(raw), token_count
-
 
 def clean_sentences(text):
     """Split page text into plain, reasonably sized sentences."""
