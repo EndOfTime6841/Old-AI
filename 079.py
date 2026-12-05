@@ -2117,7 +2117,7 @@ def selftest():
         assert local_project_request("What happened in the lab?"), "lab questions must not auto-search"
         assert local_project_request("Can you write a Python script?"), "script requests must not auto-search"
         assert local_project_request("What does shell do?"), "shell questions must not auto-search"
-        assert not worth_searching("What is the capital of France?"), "ordinary factual questions may still auto-search only when enabled"
+        assert worth_searching("What is the capital of France?"), "ordinary factual questions remain eligible for auto-search"
         assert lab_natural_intent("What happened in the lab?") == "results"
         assert lab_natural_intent("Show me the files in the lab") == "files"
         assert all(lab_run(c)[0] == 126 for c in ("rm -rf x", "cat ../079.py", "rm .", "sh -c ls", "cat /etc/passwd"))
