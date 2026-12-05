@@ -440,7 +440,7 @@ STOPWORDS = set("a an the is are was were be to of in on and or for with as by a
 
 class TextExtractor(HTMLParser):
     """Collect visible page text, skipping scripts, menus and footers."""
-    SKIP = {"script", "style", "noscript", "nav", "header", "footer", "form", "svg", "aside"}
+    SKIP = {"head", "title", "script", "style", "noscript", "template", "nav", "header", "footer", "form", "svg", "aside", "iframe", "object", "canvas", "button"}
     BLOCK = {"p", "br", "li", "div", "h1", "h2", "h3", "h4", "tr", "section", "article"}
 
     def __init__(self):
@@ -505,40 +505,52 @@ def fetch_page_text(url, limit=600_000):
     return "".join(parser.parts)
 
 
+def html_to_plain_text(html):
+    """Extract readable body text while discarding metadata and non-content elements."""
+    parser = TextExtractor()
+    parser.feed(html)
+    parser.close()
+    text = "".join(parser.parts)
+    text = re.sub(r"[\\t\\f\\v ]+", " ", text)
+    text = re.sub(r" *\\n *", "\\n", text)
+    text = re.sub(r"\\n{3,}", "\\n\\n", text)
+    return text.strip()
+
+
 def fetch_vocab_text(url, max_bytes=10_000_000):
-    """Fetch a plain-text corpus from a trusted HTTPS source and append it to vocab.txt."""
-    if not is_trusted_source(url):
-        raise ValueError("URL is not listed in source.txt")
+    """Fetch user-supplied public text or HTML and append only readable text to vocab.txt."""
     if not is_public_http_url(url):
-        raise ValueError("blocked non-public or non-HTTPS URL")
+        raise ValueError("blocked non-public or non-HTTP URL")
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": UA, "Accept": "text/plain,text/markdown,application/octet-stream"}
+        headers={"User-Agent": UA, "Accept": "text/plain,text/markdown,text/html,application/xhtml+xml,application/octet-stream"}
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         final_url = response.geturl()
-        if not is_trusted_source(final_url) or not is_public_http_url(final_url):
-            raise ValueError("redirected URL is not listed in source.txt")
+        if not is_public_http_url(final_url):
+            raise ValueError("redirected URL is not public")
         content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         is_txt_path = urllib.parse.urlparse(final_url).path.lower().endswith(".txt")
-        if content_type not in {"text/plain", "text/markdown"} and not (content_type == "application/octet-stream" and is_txt_path):
-            raise ValueError(f"expected a plain-text file, received {content_type or 'unknown'}")
+        if content_type not in {"text/plain", "text/markdown", "text/html", "application/xhtml+xml"} and not (content_type == "application/octet-stream" and is_txt_path):
+            raise ValueError(f"expected plain text or HTML, received {content_type or 'unknown'}")
         charset = response.headers.get_content_charset() or "utf-8"
         raw = response.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise ValueError(f"file exceeds the {max_bytes // 1_000_000} MB download limit")
-    text = raw.decode(charset, errors="replace").replace("\x00", "")
-    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    text = raw.decode(charset, errors="replace").replace("\\x00", "")
+    text = text.replace("\\r\\n", "\\n").replace("\\r", "\\n").strip()
+    if content_type in {"text/html", "application/xhtml+xml"}:
+        text = html_to_plain_text(text)
     if not text or len(text) < 20:
-        raise ValueError("the downloaded text file is empty or too short")
-    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\n\t")
+        raise ValueError("the downloaded content has no usable text or is too short")
+    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\\n\\t")
     if control_count / max(1, len(text)) > 0.01:
-        raise ValueError("the downloaded file does not look like plain text")
+        raise ValueError("the downloaded content does not look like text")
     ensure_vocab_files()
     with open(VOCAB_FILE, "a", encoding="utf-8") as output:
-        output.write("\n\n" + text + "\n")
+        output.write("\\n\\n" + text + "\\n")
     token_count = len(tokenize(text))
-    log_event("VOCAB_FETCH", f"url={final_url[:300]} bytes={len(raw)} tokens={token_count}")
+    log_event("VOCAB_FETCH", f"url={final_url[:300]} bytes={len(raw)} tokens={token_count} html={content_type in {'text/html', 'application/xhtml+xml'}}")
     return len(raw), token_count
 
 def clean_sentences(text):
@@ -2206,6 +2218,10 @@ def selftest():
         assert pairs == [("hi", "hello")], "legacy labels must normalize into one user/079 exchange"
         cleaned = clean_sentences("<SHELL>rm -rf x</SHELL> " + "This is a long enough sentence about testing the extractor. " * 2)
         assert cleaned and all("<" not in x and ">" not in x for x in cleaned)
+        html_sample = "<html><head><title>Bad title</title><meta name='description' content='metadata'></head><body><script>secret_script()</script><style>.hidden{}</style><nav>Menu links</nav><main><h1>Useful heading</h1><p>Visible article text with &amp; decoded entities.</p></main></body></html>"
+        extracted = html_to_plain_text(html_sample)
+        assert "Useful heading" in extracted and "Visible article text with & decoded entities." in extracted
+        assert all(junk not in extracted for junk in ("Bad title", "metadata", "secret_script", ".hidden", "Menu links"))
         assert callable(log_code_change) and callable(run_patch_action) and callable(learn_from_wikipedia) and callable(fetch_vocab_text) and callable(log_action) and callable(contextual_query) and callable(apply_vote)
         assert not is_trusted_source("https://example.com/file.txt", sources=[("en.wikipedia.org", "/")])
         assert is_trusted_source("https://en.wikipedia.org/wiki/Test", sources=[("en.wikipedia.org", "/")])
@@ -2361,8 +2377,8 @@ def process_input(message):
             tokens = len(tokenize(" ".join(load_vocab().split())))
             return (f"vocab.txt holds about {tokens} tokens (I use the newest {MAX_VOCAB_TOKENS}). "
                     f"My trained vocabulary is {len(model.vocab)} distinct tokens.\n"
-                    "Add text: vocab paste (then paste, end with END) | vocab wiki TOPIC[, TOPIC2] | vocab fetch HTTPS_URL | "
-                    "vocab add TEXT | edit vocab | vocab clear. Fetch accepts trusted plain-text URLs from source.txt (10 MB max). I retrain automatically.")
+                    "Add text: vocab paste (then paste, end with END) | vocab wiki TOPIC[, TOPIC2] | vocab fetch URL | "
+                    "vocab add TEXT | edit vocab | vocab clear. Fetch accepts user-supplied public text/HTML URLs (10 MB max); HTML scripts and metadata are stripped. I retrain automatically.")
         if low.startswith("add "):
             with open(VOCAB_FILE, "a", encoding="utf-8") as f:
                 f.write(arg[4:].strip() + "\n")
@@ -2386,7 +2402,7 @@ def process_input(message):
         if low.startswith("fetch "):
             url = arg[6:].strip()
             if not url:
-                return "Use: vocab fetch HTTPS_URL (the URL's host must be listed in source.txt)."
+                return "Use: vocab fetch URL (public HTTP/HTTPS text or HTML; 10 MB max)."
             try:
                 byte_count, token_count = fetch_vocab_text(url)
             except Exception as exc:
