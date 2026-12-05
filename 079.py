@@ -2023,7 +2023,7 @@ def selftest():
     """Used by self_patch on the candidate copy. Touches no real data files."""
     try:
         sample = WordModel(3)
-        sample.train(STARTER_CORPUS)
+        sample.train(normalize_dialogue_corpus(STARTER_CORPUS))
         assert isinstance(sample.generate("user: Hello, 079.\n079:"), str)
 
         # Regression test: generation must retain the user's question as context.
@@ -2043,6 +2043,12 @@ def selftest():
         assert isinstance(probe.generate(prompt, max_new=1), str)
         assert captured.get("history") == tokenize(prompt), (
             "generation must retain the user's question"
+        )
+        role_probe = WordModel(3)
+        role_tokens = iter(["\\n", "user", ":"])
+        role_probe.distribution = lambda history: Counter({next(role_tokens): 1})
+        assert role_probe.generate("user: hello\\n079:", max_new=5) == "", (
+            "generation must stop before starting another speaker turn"
         )
         assert tokenize("a b.") == ["a", "b", "."]
         assert normalize_dialogue_corpus("# ignore this comment\nHuman: hi\nSCP-079: hello\n") == "user: hi\n079: hello\n"
