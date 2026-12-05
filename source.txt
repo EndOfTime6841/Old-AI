@@ -1,0 +1,7 @@
+# SCP-079 trusted learning/search sources
+# One HTTPS base URL per line. Search results and fetched pages must match this list.
+# Add a source only after checking its API access and reuse/AI-training terms.
+https://en.wikipedia.org/
+
+# Britannica is not enabled: its Academic API is institutional/federated-search access,
+# and its terms restrict automated extraction and AI training without written permission.
