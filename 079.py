@@ -33,6 +33,7 @@ CONVERSATION_FILE = os.path.join(BASE_DIR, "conversation.json")
 VOTES_FILE = os.path.join(BASE_DIR, "votes.json")
 VOCAB_FILE = os.path.join(BASE_DIR, "vocab.txt")   # conversation words and language only
 SYNTAX_FILE = os.path.join(BASE_DIR, "syntax_vocab.txt")  # command-intent patterns, plain text separate from conversation words
+SOURCE_FILE = os.path.join(BASE_DIR, "source.txt")  # trusted web sources, one base URL per line
 LAB_DIR = os.path.join(BASE_DIR, "lab")            # the only place experiments may touch
 EXPERIMENT_FILE = os.path.join(BASE_DIR, "experiments.jsonl")
 CODE_SYNTAX_FILE = os.path.join(BASE_DIR, "python_syntax.txt")  # generated Python learning notes
@@ -334,8 +335,54 @@ def ask_approval(action):
     return answer == "YES"
 
 
+def ensure_source_file():
+    """Create the editable trusted-source list with Wikipedia as the only default."""
+    if not os.path.exists(SOURCE_FILE):
+        try:
+            with open(SOURCE_FILE, "w", encoding="utf-8") as f:
+                f.write("# Trusted sources: one HTTPS base URL per line.\n")
+                f.write("# Add sources only when their terms permit this kind of reading and learning.\n")
+                f.write("https://en.wikipedia.org/\n")
+        except OSError as exc:
+            print(f"[WARN] Could not create source.txt: {exc}")
+
+
+def load_trusted_sources():
+    """Read trusted HTTPS base URLs. Invalid lines are ignored."""
+    ensure_source_file()
+    sources = []
+    try:
+        with open(SOURCE_FILE, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                value = line.strip()
+                if not value or value.startswith("#"):
+                    continue
+                parsed = urllib.parse.urlparse(value)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                        or parsed.query or parsed.fragment):
+                    continue
+                sources.append((parsed.hostname.lower(), parsed.path.rstrip("/") or "/"))
+    except OSError:
+        pass
+    return sources
+
+
+def is_trusted_source(url, sources=None):
+    """Match a URL against source.txt by host and optional base-path prefix."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    for trusted_host, trusted_path in (load_trusted_sources() if sources is None else sources):
+        host_matches = host == trusted_host or host.endswith("." + trusted_host)
+        path_matches = trusted_path == "/" or parsed.path == trusted_path or parsed.path.startswith(trusted_path + "/")
+        if host_matches and path_matches:
+            return True
+    return False
+
+
 def search_links(query):
-    """Return ([(title, url), ...], [error strings]) from DuckDuckGo."""
+    """Return only results whose URLs belong to source.txt."""
     endpoints = (
         "https://html.duckduckgo.com/html/?",
         "https://lite.duckduckgo.com/lite/?",
@@ -352,7 +399,11 @@ def search_links(query):
             parser = SearchResultParser()
             parser.feed(html)
             if parser.results:
-                return parser.results, errors
+                trusted = [(title, link) for title, link in parser.results if is_trusted_source(link)]
+                if trusted:
+                    return trusted, errors
+                errors.append("Search results were found, but none matched source.txt.")
+                continue
             lowered = html.lower()
             if "anomaly-modal" in lowered or "captcha" in lowered or "unusual traffic" in lowered:
                 errors.append(f"{endpoint.split('/')[2]} returned an anti-bot/check page (HTTP {status}).")
@@ -437,10 +488,14 @@ def is_blocked_domain(url):
 
 
 def fetch_page_text(url, limit=600_000):
+    if not is_trusted_source(url):
+        raise ValueError("URL is not listed in source.txt")
     if not is_public_http_url(url):
         raise ValueError("blocked non-public or non-http URL")
     request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain"})
     with urllib.request.urlopen(request, timeout=15) as response:
+        if not is_trusted_source(response.geturl()):
+            raise ValueError("redirected URL is not listed in source.txt")
         ctype = response.headers.get("Content-Type", "")
         if "html" not in ctype and "text" not in ctype:
             raise ValueError(f"unsupported content type {ctype or 'unknown'}")
@@ -578,6 +633,8 @@ WIKI_API = "https://en.wikipedia.org/w/api.php"
 
 
 def wiki_json(params):
+    if not is_trusted_source(WIKI_API):
+        raise ValueError("Wikipedia API is not allowed by source.txt")
     url = WIKI_API + "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(url, headers={"User-Agent": "SCP-079-learner/1.0 (hobby project)"})
     with urllib.request.urlopen(request, timeout=15) as response:
@@ -2135,6 +2192,10 @@ def selftest():
         assert parse_vote("+11") == 0 and parse_vote("hello") is None and parse_vote("-10") == -10
         assert command_intent("what files are here") == "ls -la" and command_intent("where am i") == "pwd"
         assert os.path.basename(SYNTAX_FILE) == "syntax_vocab.txt" and load_syntax_vocab()
+        assert os.path.basename(SOURCE_FILE) == "source.txt"
+        assert is_trusted_source("https://en.wikipedia.org/wiki/Quasar", [("en.wikipedia.org", "/")])
+        assert not is_trusted_source("https://example.com/article", [("en.wikipedia.org", "/")])
+        assert not is_trusted_source("http://en.wikipedia.org/wiki/Quasar", [("en.wikipedia.org", "/")])
         assert os.path.basename(CODE_SYNTAX_FILE) == "python_syntax.txt" and callable(review_and_learn_code)
         assert command_intent("run notes.py") == "python3 notes.py" and command_intent("hello there") is None
         assert not worth_searching("hello there friend") and worth_searching("what is a quasar?")
@@ -2338,6 +2399,7 @@ def process_input(message):
                 "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
                 "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, edit vocab (conversation words only).\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
+                "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
                 "Voting on my last answer: +N or -N (N 1-10; plain + or - counts as 2; also good/bad).\n"
@@ -2405,6 +2467,7 @@ def main():
     AUTO_MODE = config["auto_mode"]
     load_history()
     ensure_vocab_files()
+    ensure_source_file()
     print("[BOOT] Loading SCP-079 word model...")
     model = train_model(ORDER)
     print("\n[SCP-079 ONLINE] Commands: train | teach Q | A | correct ANSWER | evolve [COUNT] | self help | shell COMMAND | web search QUERY | context | help | exit")
