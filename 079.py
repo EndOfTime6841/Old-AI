@@ -511,9 +511,9 @@ def html_to_plain_text(html):
     parser.feed(html)
     parser.close()
     text = "".join(parser.parts)
-    text = re.sub(r"[\\t\\f\\v ]+", " ", text)
-    text = re.sub(r" *\\n *", "\\n", text)
-    text = re.sub(r"\\n{3,}", "\\n\\n", text)
+    text = re.sub(r"[\t\f\v ]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
@@ -537,18 +537,18 @@ def fetch_vocab_text(url, max_bytes=10_000_000):
         raw = response.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise ValueError(f"file exceeds the {max_bytes // 1_000_000} MB download limit")
-    text = raw.decode(charset, errors="replace").replace("\\x00", "")
-    text = text.replace("\\r\\n", "\\n").replace("\\r", "\\n").strip()
+    text = raw.decode(charset, errors="replace").replace("\x00", "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if content_type in {"text/html", "application/xhtml+xml"}:
         text = html_to_plain_text(text)
     if not text or len(text) < 20:
         raise ValueError("the downloaded content has no usable text or is too short")
-    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\\n\\t")
+    control_count = sum(1 for ch in text if ord(ch) < 32 and ch not in "\n\t")
     if control_count / max(1, len(text)) > 0.01:
         raise ValueError("the downloaded content does not look like text")
     ensure_vocab_files()
     with open(VOCAB_FILE, "a", encoding="utf-8") as output:
-        output.write("\\n\\n" + text + "\\n")
+        output.write("\n\n" + text + "\n")
     token_count = len(tokenize(text))
     log_event("VOCAB_FETCH", f"url={final_url[:300]} bytes={len(raw)} tokens={token_count} html={content_type in {'text/html', 'application/xhtml+xml'}}")
     return len(raw), token_count
