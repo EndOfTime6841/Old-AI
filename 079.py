@@ -11,6 +11,8 @@ import threading
 import time
 import ast
 import difflib
+import hashlib
+import tempfile
 import ipaddress
 import shutil
 import socket
@@ -39,6 +41,7 @@ EXPERIMENT_FILE = os.path.join(BASE_DIR, "experiments.jsonl")
 CODE_SYNTAX_FILE = os.path.join(BASE_DIR, "python_syntax.txt")  # generated Python learning notes
 GOALS_FILE = os.path.join(BASE_DIR, "goals.json")  # automatically initialized persistent objective queue
 LAB_CANDIDATE_FILE = os.path.join(LAB_DIR, "079_candidate.py")
+CANDIDATE_TEST_FILE = os.path.join(LAB_DIR, "candidate_test.json")
 LAB_REVIEW_FILE = os.path.join(LAB_DIR, "self_review.txt")
 LAST_CODE_RESEARCH = 0
 CODE_SYNTAX_TRAINED = False
@@ -1967,6 +1970,125 @@ def lab_loop():
             log_action("LAB", f"experiment error: {type(exc).__name__}: {exc}")
 
 
+def candidate_test():
+    """Test the candidate in a disposable workspace (not an OS security sandbox)."""
+    os.makedirs(LAB_DIR, exist_ok=True)
+    candidate_path = os.path.realpath(LAB_CANDIDATE_FILE)
+    lab_root = os.path.realpath(LAB_DIR)
+    if not candidate_path.startswith(lab_root + os.sep) or not os.path.isfile(candidate_path):
+        return "No release candidate found. Run 'lab review' first."
+    try:
+        with open(candidate_path, "rb") as f:
+            candidate_bytes = f.read()
+        candidate_hash = hashlib.sha256(candidate_bytes).hexdigest()
+        ast.parse(candidate_bytes.decode("utf-8"), filename="079_candidate.py")
+    except SyntaxError as exc:
+        result = {"passed": False, "sha256": candidate_hash if "candidate_hash" in locals() else "",
+                  "reason": f"Syntax error on line {exc.lineno}: {exc.msg}",
+                  "tested_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        _save_candidate_test_result(result)
+        return "CANDIDATE TEST FAILED: " + result["reason"]
+    except (OSError, UnicodeError) as exc:
+        return f"Cannot read candidate: {type(exc).__name__}: {exc}"
+
+    workspace = tempfile.mkdtemp(prefix="079-candidate-test-", dir=LAB_DIR)
+    test_script = os.path.join(workspace, "079_candidate.py")
+    try:
+        with open(test_script, "wb") as f:
+            f.write(candidate_bytes)
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": workspace,
+               "TMPDIR": workspace, "TMP": workspace, "TEMP": workspace,
+               "PYTHONIOENCODING": "utf-8"}
+        try:
+            test = subprocess.run(
+                [sys.executable, test_script, "--selftest"],
+                cwd=workspace, env=env, capture_output=True, text=True,
+                timeout=90, check=False
+            )
+            output = (test.stdout + "\n" + test.stderr).strip()
+            passed = test.returncode == 0 and "SELFTEST OK" in test.stdout
+            reason = "Self-test passed." if passed else (
+                f"Self-test exited {test.returncode}; expected SELFTEST OK.")
+            returncode = test.returncode
+        except subprocess.TimeoutExpired as exc:
+            raw = exc.stdout or ""
+            output = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+            reason, passed, returncode = "Self-test exceeded the 90-second timeout.", False, None
+        except OSError as exc:
+            output = ""
+            reason, passed, returncode = f"Could not launch candidate: {type(exc).__name__}: {exc}", False, None
+        result = {"passed": passed, "sha256": candidate_hash, "reason": reason,
+                  "returncode": returncode, "tested_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                  "output_tail": output[-3000:]}
+        _save_candidate_test_result(result)
+        log_action("CANDIDATE_TEST", f"passed={passed} sha256={candidate_hash[:16]} reason={reason}")
+        return (f"CANDIDATE TEST {'PASSED' if passed else 'FAILED'}\n{reason}\n"
+                f"SHA-256: {candidate_hash}\nTest report: lab/candidate_test.json\n"
+                "Note: the temporary workspace keeps test files separate, but this is NOT an OS sandbox; "
+                "candidate code still has this process's filesystem and network permissions.\n"
+                + (output[-2000:] if output else "(no test output)"))
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)
+
+
+def _save_candidate_test_result(result):
+    """Atomically save the latest candidate test record."""
+    temp_path = CANDIDATE_TEST_FILE + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(temp_path, CANDIDATE_TEST_FILE)
+
+
+def candidate_upgrade():
+    """Promote only the exact candidate hash that passed candidate_test()."""
+    if os.path.basename(__file__) != "079.py":
+        return "Upgrade refused: run this command from the main 079.py program."
+    try:
+        with open(LAB_CANDIDATE_FILE, "rb") as f:
+            candidate_bytes = f.read()
+        candidate_hash = hashlib.sha256(candidate_bytes).hexdigest()
+        with open(CANDIDATE_TEST_FILE, "r", encoding="utf-8") as f:
+            test_record = json.load(f)
+    except (OSError, ValueError) as exc:
+        return f"Upgrade refused: candidate or test report is missing/invalid ({exc})."
+    if not test_record.get("passed") or test_record.get("sha256") != candidate_hash:
+        return "Upgrade refused: this exact candidate has not passed testing. Run 'candidate test' again."
+    try:
+        candidate_source = candidate_bytes.decode("utf-8")
+        ast.parse(candidate_source, filename="079_candidate.py")
+    except (UnicodeError, SyntaxError) as exc:
+        return f"Upgrade refused: candidate source is invalid ({exc})."
+    print("The tested candidate will replace 079.py after restart.")
+    print(f"Candidate SHA-256: {candidate_hash}")
+    if input("Type UPGRADE to confirm (anything else cancels): ").strip() != "UPGRADE":
+        return "Upgrade cancelled. The running program was not changed."
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = os.path.join(BACKUP_DIR, f"079-before-candidate-upgrade-{stamp}.py")
+    temp_path = __file__ + ".upgrade.tmp"
+    try:
+        shutil.copy2(__file__, backup)
+        with open(temp_path, "wb") as f:
+            f.write(candidate_bytes)
+        with open(temp_path, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != candidate_hash:
+                raise OSError("temporary upgrade copy failed its checksum")
+        os.replace(temp_path, __file__)
+    except OSError as exc:
+        try:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+        except OSError:
+            pass
+        return f"Upgrade failed: {exc}"
+    with open(backup, "r", encoding="utf-8") as f:
+        before = f.read()
+    log_code_change("CANDIDATE_UPGRADE", backup, before, candidate_source)
+    return (f"Candidate promoted successfully. Backup: {backup}\n"
+            "Restart 079 to load the upgraded version. 'self restore' can restore a backup.")
+
+
 def lab_command(arg):
     global LAB_THREAD
     low = arg.lower().strip()
@@ -2055,6 +2177,10 @@ def lab_command(arg):
     if low == "off":
         LAB_STOP.set()
         return "Lab OFF."
+    if low == "candidate test":
+        return candidate_test()
+    if low == "candidate upgrade":
+        return candidate_upgrade()
     if low in {"review", "self-review", "code review"}:
         ok = review_and_learn_code()
         return ("Self-review completed. Candidate copied to lab/079_candidate.py; see lab/self_review.txt and python_syntax.txt. " +
@@ -2308,6 +2434,7 @@ def selftest():
         assert "Useful heading" in extracted and "Visible article text with & decoded entities." in extracted
         assert all(junk not in extracted for junk in ("Bad title", "metadata", "secret_script", ".hidden", "Menu links"))
         assert callable(log_code_change) and callable(run_patch_action) and callable(learn_from_wikipedia) and callable(fetch_vocab_text) and callable(log_action) and callable(contextual_query) and callable(apply_vote)
+        assert callable(candidate_test) and callable(candidate_upgrade) and callable(_save_candidate_test_result)
         assert not is_trusted_source("https://example.com/file.txt", sources=[("en.wikipedia.org", "/")])
         assert is_trusted_source("https://en.wikipedia.org/wiki/Test", sources=[("en.wikipedia.org", "/")])
         assert local_project_request("What happened in the lab?"), "lab questions must not auto-search"
@@ -2365,6 +2492,8 @@ def process_input(message):
         return goal_command(message.strip()[4:].strip())
     if command.startswith("shell "):
         return run_shell_command(message.strip()[6:])
+    if command in {"candidate test", "candidate upgrade"}:
+        return lab_command(command)
     if command.startswith("web search "):
         return web_search(message.strip()[11:])
     if command == "web" or command.startswith("web "):
@@ -2560,6 +2689,7 @@ def process_input(message):
                 "Learning: learn TOPIC, learn wiki TOPIC, knowledge, auto on/off, auto edit on/off.\n"
                 "Hands-free: direct on/off (no prompts, logged), log, history, clear history.\n"
                 "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
+                "Release candidates: candidate test (syntax + self-test in a disposable workspace), candidate upgrade (requires passing test + typed confirmation).\n"
                 "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, vocab fetch HTTPS_URL (trusted plain text, 10 MB max), edit vocab (conversation words only).\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Objectives: goals, goal next, goal done ID, goal add TITLE. goals.json is created automatically.\n"
