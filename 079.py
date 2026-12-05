@@ -39,6 +39,7 @@ CODE_SYNTAX_FILE = os.path.join(BASE_DIR, "python_syntax.txt")  # generated Pyth
 LAB_CANDIDATE_FILE = os.path.join(LAB_DIR, "079_candidate.py")
 LAB_REVIEW_FILE = os.path.join(LAB_DIR, "self_review.txt")
 LAST_CODE_RESEARCH = 0
+CODE_SYNTAX_TRAINED = False
 LAB_CUSTOM_FILE = os.path.join(BASE_DIR, "lab_custom.json")
 APK_WHITELIST_FILE = os.path.join(BASE_DIR, "apk_whitelist.json")
 APK_DEFAULT_WHITELIST = ["nodejs", "npm"]
@@ -1630,7 +1631,7 @@ def flush_lab_facts():
 
 def review_and_learn_code():
     """Inspect a copy of this program and learn syntax metadata without executing the copy."""
-    global LAST_CODE_RESEARCH
+    global LAST_CODE_RESEARCH, CODE_SYNTAX_TRAINED, model
     os.makedirs(LAB_DIR, exist_ok=True)
     try:
         shutil.copy2(__file__, LAB_CANDIDATE_FILE)
@@ -1703,6 +1704,10 @@ def review_and_learn_code():
                 log_action("CODE_RESEARCH", f"official Python reference checked; {len(selected)} notes retained")
             except Exception as exc:
                 log_action("CODE_RESEARCH", f"reference unavailable: {type(exc).__name__}")
+        if not CODE_SYNTAX_TRAINED:
+            model = train_model(ORDER)
+            CODE_SYNTAX_TRAINED = True
+            log_action("CODE_LEARN", "trained the word model with generated Python syntax notes")
         return True
     except Exception as exc:
         try:
