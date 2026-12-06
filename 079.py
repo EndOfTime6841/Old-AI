@@ -3263,7 +3263,9 @@ def selftest():
         assert "chmod" in BARE_COMMANDS
         assert command_intent("make script.py executable") == "chmod +x script.py"
         assert command_intent("mark tools/test.py executable") == "chmod +x tools/test.py"
-        assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "the first expected-result exercise must pass"
+        assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "079 must generate a loop-based repetition solution"
+        assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 4))[0], "mixed loop/condition/accumulator task must pass"
+        assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 6))[0], "factorial procedure must pass"
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
         if os.path.exists(test_goal_path):
             os.remove(test_goal_path)
@@ -3277,7 +3279,7 @@ def selftest():
         ast.parse(REASONER_SOURCE, filename="reasoning_core.py")
         assert ensure_reasoner(), "generated reasoning module must import successfully"
         assert REASONER.classify("What is 34+5?", REASONING_MEMORY_FILE)["intent"] == "calculate"
-        assert REASONER.generate_python("write a python script to print hello") == "print('hello')\\n"
+        assert REASONER.generate_python('Write a Python program that prints the word "hello" exactly 5 times using a loop.') == "for _ in range(5):\\n    print('hello')\\n"
         assert calculate_arithmetic("34+5") == "39"
         assert calculate_arithmetic("What is 34+5?") == "39"
         assert calculate_arithmetic("(12 * 3) - 4") == "32"
