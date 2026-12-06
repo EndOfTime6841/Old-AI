@@ -1647,7 +1647,7 @@ def learn_command_template(payload):
 def calculate_arithmetic(message):
     """Safely evaluate basic numeric arithmetic without eval() or web search."""
     expression = message.strip().rstrip("?.! ")
-    if not re.fullmatch(r"[0-9+*/%().\\s-]+", expression):
+    if not re.fullmatch(r"[0-9+*/%().\s-]+", expression):
         return None
     try:
         tree = ast.parse(expression, mode="eval")
