@@ -366,6 +366,11 @@ def discover_system_commands():
             path = os.path.join(directory, name)
             if name and os.path.isfile(path) and os.access(path, os.X_OK):
                 found.setdefault(name, os.path.realpath(path))
+    # Common ash/sh built-ins are not separate executable files on PATH.
+    for name in ("cd", "echo", "eval", "exec", "exit", "export", "getopts", "hash",
+                 "pwd", "read", "readonly", "set", "shift", "source", "test", "times",
+                 "trap", "type", "ulimit", "umask", "unalias", "unset", "wait"):
+        found.setdefault(name, "[shell builtin; availability depends on the active shell]")
     return found
 
 
@@ -399,13 +404,17 @@ def self_talk_worker():
 
 
 def self_talk_command(arg):
+    global SELF_TALK_THREAD
     config = load_config()
     low = arg.strip().lower()
     if low == "on":
         config["auto_self_talk"] = True
         save_config(config)
         SELF_TALK_STOP.clear()
-        return "Self-conversation enabled. I will inventory PATH commands every 30 seconds."
+        if SELF_TALK_THREAD is None or not SELF_TALK_THREAD.is_alive():
+            SELF_TALK_THREAD = threading.Thread(target=self_talk_worker, name="079-self-talk", daemon=True)
+            SELF_TALK_THREAD.start()
+        return "Self-conversation enabled. I will inventory available executables and common shell built-ins every 30 seconds."
     if low == "off":
         config["auto_self_talk"] = False
         save_config(config)
@@ -2916,7 +2925,7 @@ def process_input(message):
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Objectives: goals, goal next, goal done ID, goal add TITLE, task DESCRIPTION.\n"
                 "Background training: auto goal on/off/status (saved); results in goal_training.jsonl.\n"
-                "Self-conversation: self talk on/off/status/now; inventories executable names every 30 seconds in command_knowledge.txt.\n"
+                "Self-conversation: self talk on/off/status/now; inventories PATH executables and common shell built-ins every 30 seconds in command_knowledge.txt.\n"
                 "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
@@ -2976,7 +2985,7 @@ def process_input(message):
 
 
 def main():
-    global model, last_human_message, last_079_reply, GOAL_THREAD
+    global model, last_human_message, last_079_reply, GOAL_THREAD, SELF_TALK_THREAD
     last_human_message = ""
     last_079_reply = ""
     global ORDER, GEN_TEMP, TOP_K, AUTO_MODE
