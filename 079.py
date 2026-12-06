@@ -913,13 +913,54 @@ def run_shell_command(command):
     log_action("SHELL", command[:300])
     if cmd == "file":
         if not rest:
-            return "Usage: shell file list | read PATH | write PATH | append PATH"
+            return "Usage: shell file list | read PATH | write PATH | append PATH | mkdir PATH | copy SRC DST | move SRC DST | delete PATH"
         action = rest[0].lower()
         if action == "list" and len(rest) == 1:
             try:
                 return "\n".join(sorted(os.listdir(BASE_DIR))) or "(project directory is empty)"
             except OSError as exc:
                 return f"File listing failed: {exc}"
+        if action == "mkdir" and len(rest) == 2:
+            try:
+                path = safe_editable_path(rest[1])
+                if not ask_approval(f"create directory {rest[1]}"):
+                    return "Cancelled."
+                os.makedirs(path, exist_ok=False)
+                log_action("FILE_MKDIR", rest[1])
+                return f"Created directory {rest[1]}."
+            except Exception as exc:
+                return f"Directory creation failed: {type(exc).__name__}: {exc}"
+        if action == "delete" and len(rest) == 2:
+            try:
+                path = safe_editable_path(rest[1])
+                if not os.path.isfile(path):
+                    return "[FILE ERROR] Delete only supports regular files."
+                if not ask_approval(f"delete file {rest[1]}"):
+                    return "Cancelled."
+                os.remove(path)
+                log_action("FILE_DELETE", rest[1])
+                return f"Deleted {rest[1]}."
+            except Exception as exc:
+                return f"File deletion failed: {type(exc).__name__}: {exc}"
+        if action in {"copy", "move"} and len(rest) == 3:
+            try:
+                source = safe_editable_path(rest[1])
+                target = safe_editable_path(rest[2])
+                if not os.path.isfile(source):
+                    return "[FILE ERROR] Source must be a regular file."
+                if os.path.exists(target):
+                    return "[FILE ERROR] Destination already exists; refusing to overwrite."
+                if not ask_approval(f"{action} {rest[1]} to {rest[2]}"):
+                    return "Cancelled."
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if action == "copy":
+                    shutil.copy2(source, target)
+                else:
+                    shutil.move(source, target)
+                log_action("FILE_"+action.upper(), f"{rest[1]} -> {rest[2]}")
+                return f"{action.title()} completed: {rest[1]} -> {rest[2]}."
+            except Exception as exc:
+                return f"File {action} failed: {type(exc).__name__}: {exc}"
         if action in {"read", "write", "append"} and len(rest) == 2:
             raw_path = rest[1]
             try:
