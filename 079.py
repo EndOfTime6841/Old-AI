@@ -378,12 +378,20 @@ def discover_system_commands():
 def format_command_inventory():
     """Refresh and display executable names and common shell built-ins."""
     commands = discover_system_commands()
+    known = set()
     try:
-        with open(COMMAND_KNOWLEDGE_FILE, "a", encoding="utf-8") as f:
-            for name, path in sorted(commands.items()):
-                f.write(f"{name}\t{path}\n")
+        with open(COMMAND_KNOWLEDGE_FILE, "r", encoding="utf-8", errors="replace") as f:
+            known = {line.split("\t", 1)[0].strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
     except OSError:
         pass
+    new_items = [(name, path) for name, path in sorted(commands.items()) if name not in known]
+    if new_items:
+        try:
+            with open(COMMAND_KNOWLEDGE_FILE, "a", encoding="utf-8") as f:
+                for name, path in new_items:
+                    f.write(f"{name}\t{path}\n")
+        except OSError:
+            pass
     return "Commands visible in this environment:\n" + ", ".join(sorted(commands))
 
 
@@ -430,7 +438,7 @@ def self_talk_command(arg):
         if SELF_TALK_THREAD is None or not SELF_TALK_THREAD.is_alive():
             SELF_TALK_THREAD = threading.Thread(target=self_talk_worker, name="079-self-talk", daemon=True)
             SELF_TALK_THREAD.start()
-        return "Self-conversation enabled. I will inventory available executables and common shell built-ins every 30 seconds."
+        return f"Self-conversation enabled. I will inventory available executables and common shell built-ins every {config.get('self_talk_interval', 30)} seconds."
     if low == "off":
         config["auto_self_talk"] = False
         save_config(config)
