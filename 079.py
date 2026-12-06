@@ -3558,7 +3558,7 @@ def process_input(message):
                 "Starter coding: ask me to write a Python script that prints text, prints a number range, or calculates an expression; generated code is syntax-checked in lab/.\n"
                 "[079-thought] displays task-classification and procedure-selection diagnostics.\n"
                 "Objectives: goals, goal next, goal done ID, goal add TITLE, task DESCRIPTION.\n"
-                "Background training: auto goal on/off/status (saved); results in goal_training.jsonl.\n"
+                "Background training: auto goal on/off/status (saved); 7 levels x 10 procedural objectives; results in goal_training.jsonl.\n"
                 "Self-conversation: self talk on/off/status/now; self talk interval SECONDS (5-3600, saved).\n"
                 "Available commands: use self talk commands to list PATH executables and common shell built-ins.\n"
                 "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
