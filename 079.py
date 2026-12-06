@@ -2555,13 +2555,13 @@ def build_goal_curriculum():
                 count = 2 + (seed % 9)
                 phrase = words[(index + level) % len(words)]
                 prompt = f'Write a Python program that prints the word "{phrase}" exactly {count} times using a loop.'
-                expected = (phrase + "\\n") * count
+                expected = (phrase + "\n") * count
                 name = f"loop repetition {index + 1}"
             else:
                 first = (index - 4) if level == 6 else index + level
                 last = first + 2 + (seed % 7)
                 prompt = f"Write a Python program that prints every integer from {first} to {last}, inclusive, using a loop."
-                expected = "".join(str(n) + "\\n" for n in range(first, last + 1))
+                expected = "".join(str(n) + "\n" for n in range(first, last + 1))
                 name = f"inclusive range {index + 1}"
             exercises.append({
                 "level": level, "name": name, "prompt": prompt,
@@ -2696,7 +2696,7 @@ def auto_goal_command(arg):
         progress = data.get("auto_training", {})
         return (f"Automatic goal training: {'ON' if config.get('auto_goal') else 'OFF'} "
                 f"(worker {'running' if running else 'stopped'}). Level {progress.get('level', 1)}; "
-                f"streak {progress.get('streak', 0)}/5; reward score {progress.get('score', 0)}; "
+                f"completed objectives {len(progress.get('completed_signatures', []))}/10; reward score {progress.get('score', 0)}; "
                 f"exercises {progress.get('runs', 0)}. Details: goal_training.jsonl.")
     return "Use: auto goal on | auto goal off | auto goal status"
 
@@ -3204,7 +3204,8 @@ def selftest():
         assert not is_trusted_source("http://en.wikipedia.org/wiki/Quasar", [("en.wikipedia.org", "/")])
         assert os.path.basename(CODE_SYNTAX_FILE) == "python_syntax.txt" and callable(review_and_learn_code)
         assert len(DEFAULT_GOALS) == 4
-        assert len(GOAL_CURRICULUM) >= 6 and all("expected" in item and "code" in item for item in GOAL_CURRICULUM)
+        assert len(GOAL_CURRICULUM) == 70 and all("prompt" in item and "expected" in item and "signature" in item for item in GOAL_CURRICULUM)
+        assert all(len([x for x in GOAL_CURRICULUM if x["level"] == level]) == 10 for level in range(1, 8))
         assert callable(run_goal_exercise) and callable(auto_goal_command)
         assert callable(discover_system_commands) and callable(self_talk_worker) and callable(self_talk_command)
         assert callable(format_command_inventory)
