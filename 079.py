@@ -3552,6 +3552,7 @@ def selftest():
         assert not validate_lab_recipe(["sh -c ls"])[0]
         assert not validate_lab_recipe(["cat ../079.py"])[0]
         assert internal_intent("delete file notes.txt") == "lab rm notes.txt"
+        os.makedirs(LAB_DIR, exist_ok=True)
         cache_test_path = os.path.join(LAB_DIR, "selftest_model_cache.json.gz")
         cache_probe = WordModel(3)
         cache_probe.train("user: hello\\n079: world\\n")
