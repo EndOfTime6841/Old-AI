@@ -618,6 +618,90 @@ def write_generated_python(message):
         return f"Python generation failed: {type(exc).__name__}: {exc}"
 
 
+def make_command(prompt):
+    """Generate and run one requested procedure while pausing background goal training."""
+    global GOAL_THREAD
+    prompt = prompt.strip()
+    if len(prompt) < 4:
+        return "Use: /make describe what you want me to make."
+
+    config = load_config()
+    resume_auto_goal = bool(config.get("auto_goal", False))
+    previous_thread = GOAL_THREAD
+
+    # Stop new background exercises and wait for any in-flight exercise to finish.
+    GOAL_STOP.set()
+    if previous_thread is not None and previous_thread.is_alive():
+        previous_thread.join(timeout=8)
+        if previous_thread.is_alive():
+            if resume_auto_goal:
+                GOAL_STOP.clear()
+            return "MAKE ABORTED: the current auto-goal exercise did not stop in time. No make task was started."
+
+    try:
+        if REASONER is None:
+            return "MAKE FAILED: the reasoning core is unavailable."
+        source = REASONER.generate_python(prompt)
+        if not source:
+            return ("MAKE FAILED: I could not construct a supported procedure from that prompt. "
+                    "The current generator supports selected print, variable, condition, loop, and arithmetic tasks.")
+        try:
+            ast.parse(source, filename="079_make.py")
+        except SyntaxError as exc:
+            return f"MAKE FAILED: generated syntax error on line {exc.lineno}: {exc.msg}"
+
+        os.makedirs(LAB_DIR, exist_ok=True)
+        fd, script_path = tempfile.mkstemp(prefix="079_make-", suffix=".py", dir=LAB_DIR)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(source)
+            try:
+                result = subprocess.run(
+                    [sys.executable, script_path], cwd=LAB_DIR,
+                    capture_output=True, text=True, timeout=5, check=False,
+                    env={"PATH": os.environ.get("PATH", ""), "HOME": LAB_DIR,
+                         "TMPDIR": LAB_DIR, "PYTHONIOENCODING": "utf-8"}
+                )
+                output = result.stdout[:4000]
+                error = (result.stderr or "").strip()[-1200:]
+                success = result.returncode == 0
+                if REASONER is not None:
+                    try:
+                        REASONER.record_experience(prompt, "make", source,
+                                                   success, REASONING_MEMORY_FILE)
+                    except Exception as exc:
+                        log_action("MAKE", f"experience record failed: {type(exc).__name__}: {exc}")
+                log_action("MAKE", f"success={success} exit={result.returncode} file={os.path.basename(script_path)}")
+                status = "MAKE COMPLETE" if success else "MAKE FINISHED WITH ERRORS"
+                return (f"{status}. Auto-goal training was paused during this task.\n"
+                        f"Saved: {os.path.relpath(script_path, BASE_DIR)}\n"
+                        f"Exit code: {result.returncode}\n"
+                        f"Generated code:\n{source}\n"
+                        f"Output:\n{output or '(no standard output)'}" +
+                        (f"\nErrors:\n{error}" if error else ""))
+            except subprocess.TimeoutExpired:
+                log_action("MAKE", f"timeout file={os.path.basename(script_path)}")
+                return (f"MAKE FAILED: execution exceeded 5 seconds. The generated file was kept at "
+                        f"{os.path.relpath(script_path, BASE_DIR)}.")
+            except OSError as exc:
+                return f"MAKE FAILED: {type(exc).__name__}: {exc}"
+        except Exception:
+            try:
+                os.remove(script_path)
+            except OSError:
+                pass
+            raise
+    finally:
+        # Restore the previous auto-goal setting without changing its saved config.
+        if resume_auto_goal:
+            GOAL_STOP.clear()
+            if GOAL_THREAD is None or not GOAL_THREAD.is_alive():
+                GOAL_THREAD = threading.Thread(
+                    target=auto_goal_worker, name="079-auto-goals", daemon=True
+                )
+                GOAL_THREAD.start()
+
+
 def safe_editable_path(raw_path):
     """Resolve an editable project file, never allowing the running main script."""
     joined = os.path.abspath(os.path.join(BASE_DIR, raw_path))
@@ -3466,6 +3550,8 @@ def process_input(message):
         return learn_command_template(message.strip()[14:].strip())
     if command == "self talk" or command.startswith("self talk "):
         return self_talk_command(message.strip()[9:].strip())
+    if command == "make" or command.startswith("make "):
+        return make_command(message.strip()[4:].strip())
     if command.startswith("task "):
         task_text = message.strip()[5:].strip()
         if len(task_text) < 4:
@@ -3689,7 +3775,7 @@ def process_input(message):
         except OSError:
             return "I cannot find the context log."
     if command == "help":
-        return ("Commands: /train, /teach Q | A, /correct ANSWER, /evolve [COUNT] (1-100), /context, /help, /exit.\n"
+        return ("Commands: /make PROMPT (generate and run immediately), /train, /teach Q | A, /correct ANSWER, /evolve [COUNT] (1-100), /context, /help, /exit.\n"
                 "Learning: learn TOPIC, learn wiki TOPIC, knowledge, auto on/off, auto edit on/off.\n"
                 "Hands-free: direct on/off (no prompts, logged), log, history, clear history.\n"
                 "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
