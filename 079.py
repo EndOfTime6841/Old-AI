@@ -1878,11 +1878,11 @@ def load_corpus():
 def model_cache_fingerprint(order, corpus_text, vocab_text):
     """Hash every input that affects the trained model, plus its format version."""
     digest = hashlib.sha256()
-    digest.update(b"079-word-model-cache-v1\\0")
-    digest.update(str(int(order)).encode("ascii") + b"\\0")
+    digest.update(b"079-word-model-cache-v1\0")
+    digest.update(str(int(order)).encode("ascii") + b"\0")
     for text in (corpus_text, vocab_text):
         digest.update(text.encode("utf-8", errors="replace"))
-        digest.update(b"\\0")
+        digest.update(b"\0")
     return digest.hexdigest()
 
 
@@ -1962,7 +1962,7 @@ def load_model_cache(fingerprint, order, cache_path=MODEL_CACHE_FILE):
 def train_model(order=ORDER, force=False):
     """Load a matching trained model cache, or rebuild and atomically replace it."""
     text = load_corpus()
-    vocab_text = load_vocab() + "\\n" + load_code_syntax()
+    vocab_text = load_vocab() + "\n" + load_code_syntax()
     fingerprint = model_cache_fingerprint(order, text, vocab_text)
     if not force:
         cached = load_model_cache(fingerprint, order)
@@ -2980,7 +2980,7 @@ def run_goal_exercise(exercise):
             reason = "Objective output and required procedure matched." if passed else (
                 f"Exit={result.returncode}; objective matched={actual == exercise['expected']}; {error}"
             )
-            return passed, source, reason + "\\nOUTPUT:\\n" + actual[:2000]
+            return passed, source, reason + "\nOUTPUT:\n" + actual[:2000]
         except subprocess.TimeoutExpired:
             return False, source, "Execution timed out after 5 seconds."
         except OSError as exc:
@@ -3318,16 +3318,16 @@ def lab_command(arg):
         for name in ("self_review.txt", "experiments.jsonl", "lab_custom.json"):
             try:
                 with open(os.path.join(LAB_DIR, name), "r", encoding="utf-8", errors="replace") as f:
-                    parts.append(f"--- lab/{name} ---\\n{''.join(f.readlines()[-20:]).strip() or '(empty)'}")
+                    parts.append(f"--- lab/{name} ---\n{''.join(f.readlines()[-20:]).strip() or '(empty)'}")
             except OSError:
-                parts.append(f"--- lab/{name} ---\\n(not created yet)")
-        return "\\n\\n".join(parts)[:12000]
+                parts.append(f"--- lab/{name} ---\n(not created yet)")
+        return "\n\n".join(parts)[:12000]
 
     if low == "results":
         try:
             with open(EXPERIMENT_FILE, "r", encoding="utf-8") as f:
                 rows = [json.loads(line) for line in f.readlines()[-15:]]
-            return "\\n".join(f"{r['cmd']} -> exit {r['exit']}" for r in rows) or "No experiments yet."
+            return "\n".join(f"{r['cmd']} -> exit {r['exit']}" for r in rows) or "No experiments yet."
         except (OSError, ValueError, KeyError):
             return "No experiments yet."
     if low in {"", "status"}:
@@ -3433,8 +3433,8 @@ def self_patch(payload, auto=False):
     Flow: show diff -> approval -> syntax check -> self-test of the new copy ->
     backup -> atomic replace. A failed test changes nothing."""
     if "|||" not in payload:
-        return "Use: self patch OLD TEXT ||| NEW TEXT   (write \\n for a line break)"
-    old, new = (part.strip().replace("\\n", "\n") for part in payload.split("|||", 1))
+        return "Use: self patch OLD TEXT ||| NEW TEXT   (write \n for a line break)"
+    old, new = (part.strip().replace("\n", "\n") for part in payload.split("|||", 1))
     with open(__file__, "r", encoding="utf-8") as f:
         source = f.read()
     found = source.count(old) if old else 0
@@ -3522,9 +3522,9 @@ def selftest():
             "generation must retain the user's question"
         )
         role_probe = WordModel(3)
-        role_tokens = iter(["\\n", "user", ":"])
+        role_tokens = iter(["\n", "user", ":"])
         role_probe.distribution = lambda history: Counter({next(role_tokens): 1})
-        assert role_probe.generate("user: hello\\n079:", max_new=5) == "", (
+        assert role_probe.generate("user: hello\n079:", max_new=5) == "", (
             "generation must stop before starting another speaker turn"
         )
         assert tokenize("a b.") == ["a", "b", "."]
@@ -3555,7 +3555,7 @@ def selftest():
         os.makedirs(LAB_DIR, exist_ok=True)
         cache_test_path = os.path.join(LAB_DIR, "selftest_model_cache.json.gz")
         cache_probe = WordModel(3)
-        cache_probe.train("user: hello\\n079: world\\n")
+        cache_probe.train("user: hello\n079: world\n")
         cache_probe.train_vocab("syntax words and tokens")
         cache_fingerprint = model_cache_fingerprint(3, "sample corpus", "sample vocab")
         assert save_model_cache(cache_probe, cache_fingerprint, cache_test_path)
