@@ -3181,6 +3181,9 @@ def selftest():
         assert command_intent("run notes.py") == "python3 notes.py" and command_intent("hello there") is None
         assert REASONER_SOURCE and 'def classify' in REASONER_SOURCE and 'def generate_python' in REASONER_SOURCE
         ast.parse(REASONER_SOURCE, filename="reasoning_core.py")
+        assert ensure_reasoner(), "generated reasoning module must import successfully"
+        assert REASONER.classify("What is 34+5?", REASONING_MEMORY_FILE)["intent"] == "calculate"
+        assert REASONER.generate_python("write a python script to print hello") == "print('hello')\\n"
         assert calculate_arithmetic("34+5") == "39"
         assert calculate_arithmetic("What is 34+5?") == "39"
         assert calculate_arithmetic("(12 * 3) - 4") == "32"
