@@ -68,6 +68,7 @@ GOAL_THREAD = None
 GOAL_STOP = threading.Event()
 GOAL_TRAINING_FILE = os.path.join(BASE_DIR, "goal_training.jsonl")
 COMMAND_KNOWLEDGE_FILE = os.path.join(BASE_DIR, "command_knowledge.txt")
+COMMAND_TEMPLATES_FILE = os.path.join(BASE_DIR, "command_templates.txt")
 SELF_TALK_INTERVAL = 30
 SELF_TALK_THREAD = None
 SELF_TALK_STOP = threading.Event()
@@ -897,6 +898,25 @@ def run_shell_command(command):
 
     cmd, rest = args[0], args[1:]
     log_action("SHELL", command[:300])
+    if cmd == "chmod":
+        if len(rest) != 2 or rest[0] != "+x" or not rest[1] or rest[1].startswith("-"):
+            return "Usage: shell chmod +x FILE (only the +x form is supported)"
+        raw_path = rest[1]
+        try:
+            joined = os.path.join(BASE_DIR, raw_path)
+            if os.path.islink(joined):
+                return "[SHELL BLOCKED] Symbolic links are not accepted."
+            path = safe_project_path(raw_path)
+            if not os.path.isfile(path):
+                return "[SHELL ERROR] Target must be an existing regular file inside the project directory."
+            if not ask_approval(f"make {raw_path} executable by adding owner execute permission"):
+                return "Cancelled."
+            os.chmod(path, os.stat(path).st_mode | 0o100)
+            log_action("CHMOD", f"+x {raw_path}")
+            return f"Added owner execute permission to {raw_path}."
+        except Exception as exc:
+            return f"chmod failed: {type(exc).__name__}: {exc}"
+
     if cmd in READ_COMMANDS:
         if cmd in {"pwd", "whoami", "uname", "date", "uptime", "df"}:
             allowed_args = {"pwd": {"-P"}, "whoami": set(), "uname": {"-a", "-s", "-r"}, "date": set(), "uptime": set(), "df": {"-h"}}
@@ -1518,7 +1538,59 @@ def syntax_vocab_status():
             "Edit with: nano syntax_vocab.txt (one REGEX<TAB>COMMAND per line)")
 
 
-BARE_COMMANDS = READ_COMMANDS | {"mkdir"}
+BARE_COMMANDS = READ_COMMANDS | {"mkdir", "chmod"}
+
+
+def load_command_templates():
+    """Load learned command templates as reference data, never as executable code."""
+    entries = {}
+    try:
+        with open(COMMAND_TEMPLATES_FILE, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parts = line.rstrip("\r\n").split("\t", 2)
+                if len(parts) != 3 or parts[0].startswith("#"):
+                    continue
+                name, syntax, description = (part.strip() for part in parts)
+                if re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}", name) and syntax and description:
+                    entries[name] = {"syntax": syntax, "description": description}
+    except OSError:
+        pass
+    return entries
+
+
+def learn_command_template(payload):
+    """Remember command syntax and purpose without granting execution permission."""
+    parts = [part.strip() for part in payload.split("|", 2)]
+    if len(parts) != 3:
+        return "Use: learn command NAME | COMMAND TEMPLATE | DESCRIPTION"
+    name, syntax, description = parts
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}", name):
+        return "Invalid command name."
+    if not syntax or len(syntax) > 200 or not description or len(description) > 300:
+        return "Provide a template (max 200 characters) and description (max 300)."
+    try:
+        words = shlex.split(syntax)
+    except ValueError as exc:
+        return f"Invalid command template: {exc}"
+    if not words or words[0] != name:
+        return "The template must start with the command name."
+    if re.search(r"[;&|$<>\\n]", syntax) or re.search(r"\\{(?!f\\})|(?<!\\{f)\\}", syntax):
+        return "Only a simple command template with the optional {f} filename placeholder is accepted."
+    entries = load_command_templates()
+    entries[name] = {"syntax": syntax, "description": description}
+    try:
+        with open(COMMAND_TEMPLATES_FILE, "w", encoding="utf-8") as f:
+            f.write("# Learned command templates. Reference data only; this file grants no execution permission.\n")
+            for command_name, item in sorted(entries.items()):
+                f.write(f"{command_name}\t{item['syntax']}\t{item['description']}\n")
+    except OSError as exc:
+        return f"Could not save command knowledge: {exc}"
+    log_action("LEARN_COMMAND", f"{name}: {syntax} - {description}")
+    if name == "chmod":
+        return f"Learned {name}: {syntax}. I can use the approved +x form on a regular file inside the project directory, with confirmation."
+    return f"Recorded {name}: {syntax}. It is reference knowledge only until a dedicated handler is implemented."
+
+
 QUESTION_START = re.compile(r"^(what|who|whom|whose|when|where|why|how|which|is|are|was|were|do|does|did|can|could|"
                             r"tell me|explain|define|describe)\b", re.I)
 
@@ -1530,6 +1602,11 @@ def command_intent(message):
     low = text.lower()
     if not text:
         return None
+    m = re.fullmatch(r"(?:please )?(?:make|mark) (.+?) (?:file )?executable", text, re.I)
+    if m:
+        filename = m.group(1).strip().strip(chr(34) + chr(39))
+        if filename and not filename.startswith("-") and not any(ch in filename for ch in "\n\r"):
+            return "chmod +x " + shlex.quote(filename)
     m = re.fullmatch(r"(?:please )?(?:run|execute) (\S+\.(?:py|js))", text, re.I)
     if m:
         return ("node " if m.group(1).lower().endswith(".js") else "python3 ") + m.group(1)
@@ -2722,6 +2799,9 @@ def selftest():
         assert callable(discover_system_commands) and callable(self_talk_worker) and callable(self_talk_command)
         assert callable(format_command_inventory)
         assert isinstance(discover_system_commands(), dict)
+        assert "chmod" in BARE_COMMANDS
+        assert command_intent("make script.py executable") == "chmod +x script.py"
+        assert command_intent("mark tools/test.py executable") == "chmod +x tools/test.py"
         assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "the first expected-result exercise must pass"
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
         if os.path.exists(test_goal_path):
@@ -2745,6 +2825,8 @@ def selftest():
 def process_input(message):
     global model, last_human_message, last_079_reply, AUTO_MODE, AUTO_EDIT, DIRECT_MODE
     command = message.strip().lower()
+    if command.startswith("learn command "):
+        return learn_command_template(message.strip()[14:].strip())
     if command == "self talk" or command.startswith("self talk "):
         return self_talk_command(message.strip()[9:].strip())
     if command.startswith("task "):
@@ -2966,6 +3048,7 @@ def process_input(message):
                 "Available commands: use self talk commands to list PATH executables and common shell built-ins.\n"
                 "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
+                "Learn command: learn command NAME | TEMPLATE | DESCRIPTION. Templates are stored separately; only implemented handlers can execute.\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
                 "Voting on my last answer: +N or -N (N 1-10; plain + or - counts as 2; also good/bad).\n"
                 "Plain English works: list files, where am I, what time is it, how much disk space, read FILE, run SCRIPT.py.\n"
