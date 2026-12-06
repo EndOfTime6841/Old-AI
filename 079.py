@@ -3216,7 +3216,7 @@ def process_input(message):
                 "Voting on my last answer: +N or -N (N 1-10; plain + or - counts as 2; also good/bad).\n"
                 "Plain English works: list files, where am I, what time is it, how much disk space, read FILE, run SCRIPT.py.\n"
                 "Agent tools: self help, self status, self inspect, self backup, self test, self edit, self patch, self restore, self set SETTING VALUE;\n"
-                "shell COMMAND (file list/read/write/append; APK list/update/check/allow/add); web search QUERY. File edits cannot modify 079.py; main-script changes use candidate/patch validation.")
+                "shell COMMAND (file list/read/write/append/mkdir/copy/move/delete; APK list/update/check/allow/add); web search QUERY. File edits cannot modify 079.py; main-script changes use candidate/patch validation.")
 
     last_human_message = message.strip()
     prompt = f"user: {message.strip()}\n079:"
