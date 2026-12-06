@@ -917,7 +917,7 @@ def run_shell_command(command):
         action = rest[0].lower()
         if action == "list" and len(rest) == 1:
             try:
-                return "\\n".join(sorted(os.listdir(BASE_DIR))) or "(project directory is empty)"
+                return "\n".join(sorted(os.listdir(BASE_DIR))) or "(project directory is empty)"
             except OSError as exc:
                 return f"File listing failed: {exc}"
         if action in {"read", "write", "append"} and len(rest) == 2:
@@ -944,7 +944,7 @@ def run_shell_command(command):
                         break
                     lines.append(line)
                 with open(path, mode, encoding="utf-8") as f:
-                    f.write("\\n".join(lines) + "\\n")
+                    f.write("\n".join(lines) + "\n")
                 log_action("FILE_"+action.upper(), raw_path)
                 return f"Saved {len(lines)} line(s) to {raw_path}."
             except Exception as exc:
