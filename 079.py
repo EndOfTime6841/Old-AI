@@ -2609,7 +2609,7 @@ def build_goal_curriculum():
                 name = "iterative algorithm"
             else:
                 expression = f"{first} * {last} + {index}"
-                prompt = f"Calculate the expression {expression} and print the result."
+                prompt = f"Calculate the expression {expression}."
                 expected = str(first * last + index) + "\n"
                 required = ["Assign"]
                 name = "combined calculation"
