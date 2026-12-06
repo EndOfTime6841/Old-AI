@@ -12,6 +12,7 @@ import time
 import ast
 import difflib
 import hashlib
+import gzip
 import importlib.util
 import tempfile
 import ipaddress
@@ -27,6 +28,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE = os.path.join(BASE_DIR, "seed_memory.txt")
 CONTEXT_FILE = os.path.join(BASE_DIR, "context.log")
 WEIGHTS_FILE = os.path.join(BASE_DIR, "scp079_model.json")
+MODEL_CACHE_FILE = os.path.join(BASE_DIR, "scp079_model_cache.json.gz")
 CONFIG_FILE = os.path.join(BASE_DIR, "079_config.json")
 BACKUP_DIR = os.path.join(BASE_DIR, "backups")
 KNOWLEDGE_FILE = os.path.join(BASE_DIR, "knowledge.jsonl")
@@ -1873,17 +1875,111 @@ def load_corpus():
         return normalize_dialogue_corpus(f.read())
 
 
-def train_model(order=ORDER):
+def model_cache_fingerprint(order, corpus_text, vocab_text):
+    """Hash every input that affects the trained model, plus its format version."""
+    digest = hashlib.sha256()
+    digest.update(b"079-word-model-cache-v1\\0")
+    digest.update(str(int(order)).encode("ascii") + b"\\0")
+    for text in (corpus_text, vocab_text):
+        digest.update(text.encode("utf-8", errors="replace"))
+        digest.update(b"\\0")
+    return digest.hexdigest()
+
+
+def save_model_cache(model, fingerprint, cache_path=MODEL_CACHE_FILE):
+    """Write n-gram tables as compressed JSON; never load executable pickle data."""
+    payload = {
+        "format": 1,
+        "fingerprint": fingerprint,
+        "order": model.order,
+        "vorder": model.vorder,
+        "counts": [
+            [[list(context), dict(next_tokens)] for context, next_tokens in table.items()]
+            for table in model.counts
+        ],
+        "vocab_counts": [
+            [[list(context), dict(next_tokens)] for context, next_tokens in table.items()]
+            for table in model.vocab_counts
+        ],
+        "vocab": sorted(model.vocab),
+    }
+    temp_path = cache_path + ".tmp"
+    try:
+        with gzip.open(temp_path, "wt", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(temp_path, cache_path)
+        return True
+    except (OSError, TypeError, ValueError) as exc:
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+        print(f"[WARN] Could not save model cache: {type(exc).__name__}: {exc}")
+        return False
+
+
+def load_model_cache(fingerprint, order, cache_path=MODEL_CACHE_FILE):
+    """Load a cache only when its inputs and schema match exactly."""
+    try:
+        with gzip.open(cache_path, "rt", encoding="utf-8") as f:
+            payload = json.load(f)
+        if (not isinstance(payload, dict) or payload.get("format") != 1
+                or payload.get("fingerprint") != fingerprint
+                or payload.get("order") != int(order)):
+            return None
+        model = WordModel(order)
+        if payload.get("vorder") != model.vorder:
+            return None
+        for key, target, expected_levels in (
+            ("counts", model.counts, model.order + 1),
+            ("vocab_counts", model.vocab_counts, model.vorder + 1),
+        ):
+            levels = payload.get(key)
+            if not isinstance(levels, list) or len(levels) != expected_levels:
+                return None
+            for index, entries in enumerate(levels):
+                if not isinstance(entries, list):
+                    return None
+                for entry in entries:
+                    if not isinstance(entry, list) or len(entry) != 2:
+                        return None
+                    context, next_tokens = entry
+                    if (not isinstance(context, list) or len(context) != index
+                            or not isinstance(next_tokens, dict)
+                            or not all(isinstance(token, str) and isinstance(count, int) and count > 0
+                                       for token, count in next_tokens.items())):
+                        return None
+                    target[index][tuple(context)].update(next_tokens)
+        vocab = payload.get("vocab")
+        if not isinstance(vocab, list) or not all(isinstance(token, str) for token in vocab):
+            return None
+        model.vocab = set(vocab)
+        return model
+    except (OSError, EOFError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+
+
+def train_model(order=ORDER, force=False):
+    """Load a matching trained model cache, or rebuild and atomically replace it."""
     text = load_corpus()
+    vocab_text = load_vocab() + "\\n" + load_code_syntax()
+    fingerprint = model_cache_fingerprint(order, text, vocab_text)
+    if not force:
+        cached = load_model_cache(fingerprint, order)
+        if cached is not None:
+            print(f"[CACHE] WORD MODEL loaded | ORDER={order} | VOCAB={len(cached.vocab)}")
+            return cached
+
     model = WordModel(order)
     token_count = model.train(text)
-    # Keep conversational vocabulary and Python syntax notes in separate files,
-    # while allowing both to contribute tokens to the language model.
-    vocab_tokens = model.train_vocab(load_vocab() + "\n" + load_code_syntax())
-    # Save settings and metadata; the corpus remains the source of truth.
+    vocab_tokens = model.train_vocab(vocab_text)
+    save_model_cache(model, fingerprint)
+    # Keep readable metadata for diagnostics and backwards compatibility.
     with open(WEIGHTS_FILE, "w", encoding="utf-8") as f:
         json.dump({"model_type": "word_ngram", "order": order,
-                   "tokens": token_count, "vocab_tokens": vocab_tokens, "trained_at": time.time()}, f, indent=2)
+                   "tokens": token_count, "vocab_tokens": vocab_tokens,
+                   "trained_at": time.time(), "fingerprint": fingerprint,
+                   "cache_file": os.path.basename(MODEL_CACHE_FILE)}, f, indent=2)
     log_event("TRAIN", f"order={order}, tokens={token_count}")
     print(f"[TRAINED] WORD MODEL | ORDER={order} | TOKENS={token_count} | VOCAB TOKENS={vocab_tokens}")
     return model
@@ -3456,6 +3552,17 @@ def selftest():
         assert not validate_lab_recipe(["sh -c ls"])[0]
         assert not validate_lab_recipe(["cat ../079.py"])[0]
         assert internal_intent("delete file notes.txt") == "lab rm notes.txt"
+        cache_test_path = os.path.join(LAB_DIR, "selftest_model_cache.json.gz")
+        cache_probe = WordModel(3)
+        cache_probe.train("user: hello\\n079: world\\n")
+        cache_probe.train_vocab("syntax words and tokens")
+        cache_fingerprint = model_cache_fingerprint(3, "sample corpus", "sample vocab")
+        assert save_model_cache(cache_probe, cache_fingerprint, cache_test_path)
+        cache_loaded = load_model_cache(cache_fingerprint, 3, cache_test_path)
+        assert cache_loaded is not None
+        assert cache_loaded.distribution(["user", ":"]).get("hello")
+        assert load_model_cache("wrong fingerprint", 3, cache_test_path) is None
+        os.remove(cache_test_path)
         vm = WordModel(3)
         vm.train(STARTER_CORPUS)
         vm.train_vocab("Cats are small mammals that purr loudly.")
