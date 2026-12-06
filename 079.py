@@ -163,13 +163,13 @@ def _safe_expression(expression):
 def generate_python(message):
     text = message.strip()
     # Repetition must be represented by a loop, not copied print statements.
-    m = re.search(r"""(?:print|display|output)\s+(?:the\s+)?(?:word|text)?\s*["'](.+?)["']\s+(?:exactly\s+)?(\d+)\s+times""", text, re.I)
+    m = re.search(r"""(?:print|display|output)s?\s+(?:the\s+)?(?:word|text)?\s*["'](.+?)["']\s+(?:exactly\s+)?(\d+)\s+times""", text, re.I)
     if m:
         phrase, count = m.group(1), int(m.group(2))
         if not 1 <= count <= 1000:
             return None
         return "for _ in range(" + str(count) + "):\n    print(" + repr(phrase) + ")\n"
-    m = re.search(r"(?:print|display|output)\s+(?:the\s+)?numbers?\s+from\s+(-?\d+)\s+to\s+(-?\d+)", text, re.I)
+    m = re.search(r"""(?:print|display|output)s?\s+(?:the\s+)?numbers?\s+from\s+(-?\d+)\s+to\s+(-?\d+)""", text, re.I)
     if m:
         first, last = int(m.group(1)), int(m.group(2))
         if abs(last-first) > 1000:
@@ -179,7 +179,7 @@ def generate_python(message):
     m = re.search(r"(?:calculate|compute)\s+(.+)", text, re.I)
     if m and _safe_expression(m.group(1).strip().rstrip("?.!")):
         return "answer = " + m.group(1).strip().rstrip("?.!") + "\nprint(answer)\n"
-    m = re.search(r"(?:print|display|output)\s+(?:the\s+text\s+)?["'](.+?)["']", text, re.I)
+    m = re.search(r"""(?:print|display|output)s?\s+(?:the\s+text\s+)?["'](.+?)["']""", text, re.I)
     if m:
         return "print(" + repr(m.group(1)) + ")\n"
     return None
