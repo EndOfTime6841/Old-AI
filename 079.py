@@ -162,24 +162,26 @@ def _safe_expression(expression):
 
 def generate_python(message):
     text = message.strip()
-    m = re.search(r"print\s+(?:the\s+)?numbers?\s+from\s+(-?\d+)\s+to\s+(-?\d+)", text, re.I)
+    # Repetition must be represented by a loop, not copied print statements.
+    m = re.search(r"""(?:print|display|output)\s+(?:the\s+)?(?:word|text)?\s*["'](.+?)["']\s+(?:exactly\s+)?(\d+)\s+times""", text, re.I)
+    if m:
+        phrase, count = m.group(1), int(m.group(2))
+        if not 1 <= count <= 1000:
+            return None
+        return "for _ in range(" + str(count) + "):\n    print(" + repr(phrase) + ")\n"
+    m = re.search(r"(?:print|display|output)\s+(?:the\s+)?numbers?\s+from\s+(-?\d+)\s+to\s+(-?\d+)", text, re.I)
     if m:
         first, last = int(m.group(1)), int(m.group(2))
         if abs(last-first) > 1000:
             return None
         step = 1 if last >= first else -1
         return "for number in range(" + str(first) + ", " + str(last + step) + ", " + str(step) + "):\n    print(number)\n"
-    m = re.search(r"(?:print|display|output)\s+(?:the\s+text\s+)?[\"'](.+?)[\"']", text, re.I)
-    if m:
-        return "print(" + repr(m.group(1)) + ")\n"
-    m = re.search(r"(?:print|display|output)\s+(?:the\s+)?(?:text\s+)?(.+)", text, re.I)
-    if m and len(m.group(1).strip()) < 160 and not re.search(r"\b(numbers? from|loop|calculate|add|subtract|multiply|divide)\b", m.group(1), re.I):
-        phrase = m.group(1).strip().strip(".!?")
-        if phrase:
-            return "print(" + repr(phrase) + ")\n"
     m = re.search(r"(?:calculate|compute)\s+(.+)", text, re.I)
     if m and _safe_expression(m.group(1).strip().rstrip("?.!")):
-        return "print(" + m.group(1).strip().rstrip("?.!") + ")\n"
+        return "answer = " + m.group(1).strip().rstrip("?.!") + "\nprint(answer)\n"
+    m = re.search(r"(?:print|display|output)\s+(?:the\s+text\s+)?["'](.+?)["']", text, re.I)
+    if m:
+        return "print(" + repr(m.group(1)) + ")\n"
     return None
 
 def classify(message, memory_path):
@@ -2541,19 +2543,35 @@ def goal_command(arg="", path=GOALS_FILE):
     return "Goal commands: goals | goal next | goal done ID | goal add TITLE"
 
 
-# Fixed, progressively harder exercises. Source is generated from templates,
-# never from model output, so the background trainer cannot run arbitrary code.
-GOAL_CURRICULUM = [
-    {"level": 1, "name": "print text", "code": 'print("079")\n', "expected": "079\n"},
-    {"level": 1, "name": "print two lines", "code": 'print("alpha")\nprint("beta")\n', "expected": "alpha\nbeta\n"},
-    {"level": 1, "name": "string variable", "code": 'designation = "079"\nprint(designation)\n', "expected": "079\n"},
-    {"level": 2, "name": "integer arithmetic", "code": 'answer = 6 * 7\nprint(answer)\n', "expected": "42\n"},
-    {"level": 2, "name": "for loop", "code": 'for number in range(1, 4):\n    print(number)\n', "expected": "1\n2\n3\n"},
-    {"level": 2, "name": "while loop", "code": 'count = 0\nwhile count < 3:\n    count += 1\nprint(count)\n', "expected": "3\n"},
-    {"level": 3, "name": "conditional", "code": 'value = 8\nif value > 5:\n    print("large")\nelse:\n    print("small")\n', "expected": "large\n"},
-    {"level": 3, "name": "function", "code": 'def multiply(a, b):\n    return a * b\nprint(multiply(6, 7))\n', "expected": "42\n"},
-]
+# Procedural curriculum: each objective is a task, not a stored answer.
+# Seven levels, ten distinct parameterized questions per level.
+def build_goal_curriculum():
+    exercises = []
+    words = ["signal", "orbit", "memory", "pinniped", "circuit", "archive", "nebula", "sensor", "sequence", "module"]
+    for level in range(1, 8):
+        for index in range(10):
+            seed = level * 17 + index * 3
+            if level in (1, 3, 5, 7):
+                count = 2 + (seed % 9)
+                phrase = words[(index + level) % len(words)]
+                prompt = f'Write a Python program that prints the word "{phrase}" exactly {count} times using a loop.'
+                expected = (phrase + "\\n") * count
+                name = f"loop repetition {index + 1}"
+            else:
+                first = (index - 4) if level == 6 else index + level
+                last = first + 2 + (seed % 7)
+                prompt = f"Write a Python program that prints every integer from {first} to {last}, inclusive, using a loop."
+                expected = "".join(str(n) + "\\n" for n in range(first, last + 1))
+                name = f"inclusive range {index + 1}"
+            exercises.append({
+                "level": level, "name": name, "prompt": prompt,
+                "expected": expected, "required_ast": ["For"],
+                "signature": hashlib.sha256((prompt + "|" + expected).encode("utf-8")).hexdigest()
+            })
+    return exercises
 
+
+GOAL_CURRICULUM = build_goal_curriculum()
 
 def _append_goal_training(record):
     try:
@@ -2564,12 +2582,27 @@ def _append_goal_training(record):
 
 
 def run_goal_exercise(exercise):
-    """Run one fixed Python exercise and compare exact output with its target."""
+    """Ask 079 to construct a procedure, then verify behavior and required structure."""
+    if REASONER is None:
+        return False, "", "Reasoning core unavailable; no canned solution was substituted."
+    source = REASONER.generate_python(exercise.get("prompt", ""))
+    if not source:
+        return False, "", "079 could not construct a procedure for this objective."
+    try:
+        tree = ast.parse(source, filename="079_goal_candidate.py")
+    except SyntaxError as exc:
+        return False, source, f"Generated syntax error on line {exc.lineno}: {exc.msg}"
+    node_names = {type(node).__name__ for node in ast.walk(tree)}
+    missing = [name for name in exercise.get("required_ast", []) if name not in node_names]
+    if missing:
+        return False, source, "Required procedural structure missing: " + ", ".join(missing)
+    if source.count("print(") > 1 and not any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(tree)):
+        return False, source, "Rejected: repeated print statements are not a procedural solution."
     os.makedirs(LAB_DIR, exist_ok=True)
     fd, script_path = tempfile.mkstemp(prefix="goal-", suffix=".py", dir=LAB_DIR)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(exercise["code"])
+            f.write(source)
         try:
             result = subprocess.run(
                 [sys.executable, script_path], cwd=LAB_DIR,
@@ -2580,20 +2613,19 @@ def run_goal_exercise(exercise):
             actual = result.stdout
             passed = result.returncode == 0 and actual == exercise["expected"]
             error = (result.stderr or "").strip()[-1000:]
-            reason = "Exact expected output matched." if passed else (
-                f"Exit={result.returncode}; output matched={actual == exercise['expected']}; {error}"
+            reason = "Objective output and required procedure matched." if passed else (
+                f"Exit={result.returncode}; objective matched={actual == exercise['expected']}; {error}"
             )
-            return passed, actual, reason
+            return passed, source, reason + "\\nOUTPUT:\\n" + actual[:2000]
         except subprocess.TimeoutExpired:
-            return False, "", "Execution timed out after 5 seconds."
+            return False, source, "Execution timed out after 5 seconds."
         except OSError as exc:
-            return False, "", f"Could not execute exercise: {type(exc).__name__}: {exc}"
+            return False, source, f"Could not execute generated procedure: {type(exc).__name__}: {exc}"
     finally:
         try:
             os.remove(script_path)
         except OSError:
             pass
-
 
 def auto_goal_worker():
     """Background curriculum runner; unlocks harder tasks after verified success."""
