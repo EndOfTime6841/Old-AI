@@ -3584,8 +3584,10 @@ def retrieve_conversation_answer(message, corpus_text=None):
         if not question_words:
             continue
         overlap = len(query_words & question_words)
-        score = overlap / min(len(query_words), len(question_words))
-        if overlap >= 1 and score >= 0.75 and score > best_score:
+        score = overlap / max(1, len(query_words | question_words))
+        # Require a substantial phrase match; "I like Python" must not retrieve
+        # the astronomy-specific answer merely because both start with "I like".
+        if overlap >= 2 and score >= 0.6 and score > best_score:
             best, best_score = answer.strip(), score
     return best
 
@@ -3839,6 +3841,7 @@ def selftest():
         conversation_text = extract_conversation_corpus(CONVERSATION_CORPUS)
         assert "How are you doing?" in conversation_text
         assert retrieve_conversation_answer("How are you doing?", CONVERSATION_CORPUS) == "I am doing well. What have you been working on?"
+        assert retrieve_conversation_answer("I like Python", CONVERSATION_CORPUS) is None
         assert not re.search(r"\b(?:ls|pwd|cat|shell|terminal)\b", conversation_text, re.I)
         conversation_probe = WordModel(3)
         conversation_probe.train(conversation_text)
@@ -3876,7 +3879,7 @@ def process_input(message):
         plan = reasoning_plan(message)
         for item in plan.get("thoughts", []):
             thought(item)
-        if plan.get("related"):
+        if plan.get("related") and plan.get("intent") != "conversation":
             thought("Related learned terms: " + ", ".join(plan["related"][:6]))
         if plan.get("intent") == "conversation":
             thought("Conversation intent confirmed before word generation.")
