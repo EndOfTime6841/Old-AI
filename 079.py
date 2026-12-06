@@ -3263,6 +3263,7 @@ def selftest():
         assert "chmod" in BARE_COMMANDS
         assert command_intent("make script.py executable") == "chmod +x script.py"
         assert command_intent("mark tools/test.py executable") == "chmod +x tools/test.py"
+        assert ensure_reasoner(), "reasoning core must load before procedural curriculum tests"
         assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "079 must generate a loop-based repetition solution"
         assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 4))[0], "mixed loop/condition/accumulator task must pass"
         assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 6))[0], "factorial procedure must pass"
