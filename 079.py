@@ -3240,7 +3240,7 @@ def process_input(message):
         return goal_command(message.strip()[4:].strip())
     if command.startswith("shell "):
         return run_shell_command(message.strip()[6:])
-    arithmetic = calculate_arithmetic(message)
+    arithmetic = calculate_arithmetic(message) if not is_slash_command else None
     if arithmetic is not None:
         answer = f"{message.strip()} = {arithmetic}"
         thought("Arithmetic procedure returned " + arithmetic + ".")
@@ -3282,7 +3282,7 @@ def process_input(message):
     flush_lab_facts()
     if command == "lab" or command.startswith("lab "):
         return lab_command(message.strip()[3:].strip())
-    local_lab_action = lab_natural_intent(message)
+    local_lab_action = lab_natural_intent(message) if is_slash_command else None
     if local_lab_action:
         return lab_command(local_lab_action)
     if command.startswith(("reward ", "vote ", "rate ")):
@@ -3480,10 +3480,10 @@ def process_input(message):
     prompt = f"user: {message.strip()}\n079:"
     # Prefer a close example from the conversation corpus; generate a new
     # continuation only when no sufficiently similar example exists.
-    rewritten = internal_intent(message)
+    rewritten = internal_intent(message) if is_slash_command else None
     if rewritten:
         return process_input(rewritten)
-    cmd_line = command_intent(message)
+    cmd_line = command_intent(message) if is_slash_command else None
     if cmd_line:
         reply = f"Running: {cmd_line}\n{run_shell_command(cmd_line)}"
         last_079_reply = reply
