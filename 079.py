@@ -1574,7 +1574,7 @@ def learn_command_template(payload):
         return f"Invalid command template: {exc}"
     if not words or words[0] != name:
         return "The template must start with the command name."
-    if re.search(r"[;&|$<>\\n]", syntax) or re.search(r"\\{(?!f\\})|(?<!\\{f)\\}", syntax):
+    if re.search(r"[;&|$<>]", syntax) or "\n" in syntax or re.search(r"\{(?!f\})|(?<!\{f)\}", syntax):
         return "Only a simple command template with the optional {f} filename placeholder is accepted."
     entries = load_command_templates()
     entries[name] = {"syntax": syntax, "description": description}
