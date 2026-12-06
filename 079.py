@@ -1648,6 +1648,11 @@ def calculate_arithmetic(message):
     """Safely evaluate basic numeric arithmetic without eval() or web search."""
     expression = message.strip().rstrip("?.! ")
     if not re.fullmatch(r"[0-9+*/%().\s-]+", expression):
+        natural = re.fullmatch(r"(?:what\s+is|calculate|compute|solve)\s+([0-9+*/%().\s-]+)", expression, re.I)
+        if not natural:
+            return None
+        expression = natural.group(1).strip()
+    if not re.fullmatch(r"[0-9+*/%().\s-]+", expression):
         return None
     try:
         tree = ast.parse(expression, mode="eval")
@@ -2920,6 +2925,7 @@ def selftest():
         os.remove(test_goal_path)
         assert command_intent("run notes.py") == "python3 notes.py" and command_intent("hello there") is None
         assert calculate_arithmetic("34+5") == "39"
+        assert calculate_arithmetic("What is 34+5?") == "39"
         assert calculate_arithmetic("(12 * 3) - 4") == "32"
         assert calculate_arithmetic("__import__('os').system('id')") is None
         assert not worth_searching("hello there friend") and worth_searching("what is a quasar?")
