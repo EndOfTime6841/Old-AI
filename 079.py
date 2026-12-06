@@ -213,7 +213,7 @@ def generate_python(message):
         if not 1 <= count <= 1000: return None
         return f"for _ in range({count}):\n    print({phrase!r})\n"
 
-    m = re.search(r"""sum (?:of )?(?:all )?(?:integers|numbers) from (-?\d+) to (-?\d+)(?: using a loop)?""", text, re.I)
+    m = re.search(r"""(?:calculate )?(?:the )?sum (?:of )?(?:all )?(?:integers|numbers) from (-?\d+) to (-?\d+)(?: using a loop)?""", text, re.I)
     if m:
         first, last = int(m.group(1)), int(m.group(2))
         if abs(last-first) > 1000: return None
@@ -221,7 +221,7 @@ def generate_python(message):
         return (f"total = 0\nfor number in range({first}, {last + step}, {step}):\n"
                 "    total += number\nprint(total)\n")
 
-    m = re.search(r"""sum (?:of )?even (?:integers|numbers) from (-?\d+) to (-?\d+)""", text, re.I)
+    m = re.search(r"""(?:calculate )?(?:the )?sum (?:of )?even (?:integers|numbers) from (-?\d+) to (-?\d+)""", text, re.I)
     if m:
         first, last = int(m.group(1)), int(m.group(2))
         if abs(last-first) > 1000: return None
@@ -3372,7 +3372,7 @@ def selftest():
         assert command_intent("make script.py executable") == "chmod +x script.py"
         assert command_intent("mark tools/test.py executable") == "chmod +x tools/test.py"
         assert ensure_reasoner(), "reasoning core must load before procedural curriculum tests"
-        assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "079 must generate a loop-based repetition solution"
+        assert all(run_goal_exercise(item)[0] for item in GOAL_CURRICULUM if item["level"] == 1), "all ten Python fundamentals must generate and pass"
         assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 4))[0], "mixed loop/condition/accumulator task must pass"
         assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 6))[0], "factorial procedure must pass"
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
