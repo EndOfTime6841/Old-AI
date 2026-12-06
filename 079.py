@@ -1100,6 +1100,16 @@ def self_talk_command(arg):
         with open(COMMAND_KNOWLEDGE_FILE, "a", encoding="utf-8") as f:
             for name, path in new_items:
                 f.write(f"{name}\t{path}\n")
+        context = load_self_context()
+        fingerprint = command_inventory_fingerprint(commands)
+        context["last_inventory_fingerprint"] = fingerprint
+        context["last_inventory_count"] = len(commands)
+        context["last_inventory_new_count"] = len(new_items)
+        context["last_no_change_notice"] = ""
+        record_self_context_task(
+            context, "manual executable command inventory",
+            f"Found {len(commands)} command names; recorded {len(new_items)} new names. No commands were executed.",
+        )
         return f"Inventory complete. Found {len(commands)} executable names; recorded {len(new_items)} new ones in command_knowledge.txt. No commands were executed."
     return "Use: self talk on | off | status | now | commands | interval SECONDS"
 
