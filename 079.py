@@ -1084,8 +1084,20 @@ def self_talk_command(arg):
         save_config(config)
         return f"Self-conversation interval saved: {seconds} seconds."
     if low in {"", "status"}:
+        context = load_self_context()
         return (f"Self-conversation: {'ON' if config.get('auto_self_talk', True) else 'OFF'}; "
-                f"interval: {config.get('self_talk_interval', 30)} seconds; knowledge: command_knowledge.txt.")
+                f"interval: {config.get('self_talk_interval', 30)} seconds; "
+                f"completed tasks: {context.get('cycle_count', 0)}; "
+                f"last task: {context.get('last_task') or 'none'}; context: self_context.json.")
+    if low == "context":
+        context = load_self_context()
+        recent = context.get("recent_tasks", [])[-5:]
+        if not recent:
+            return "Self-context is empty. The first self-conversation has not recorded a task yet."
+        return "\\n".join(
+            f"{i}. {item.get('task', 'unknown')}: {item.get('result', 'no result')}"
+            for i, item in enumerate(recent, 1)
+        )
     if low == "commands":
         return format_command_inventory()
     if low == "now":
