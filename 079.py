@@ -3280,7 +3280,7 @@ def selftest():
         ast.parse(REASONER_SOURCE, filename="reasoning_core.py")
         assert ensure_reasoner(), "generated reasoning module must import successfully"
         assert REASONER.classify("What is 34+5?", REASONING_MEMORY_FILE)["intent"] == "calculate"
-        assert REASONER.generate_python('Write a Python program that prints the word "hello" exactly 5 times using a loop.') == "for _ in range(5):\\n    print('hello')\\n"
+        assert REASONER.generate_python('Write a Python program that prints the word "hello" exactly 5 times using a loop.') == "for _ in range(5):\n    print('hello')\n"
         assert calculate_arithmetic("34+5") == "39"
         assert calculate_arithmetic("What is 34+5?") == "39"
         assert calculate_arithmetic("(12 * 3) - 4") == "32"
