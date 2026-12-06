@@ -336,6 +336,19 @@ def safe_project_path(raw_path):
     return candidate
 
 
+def safe_editable_path(raw_path):
+    """Resolve an editable project file, never allowing the running main script."""
+    joined = os.path.abspath(os.path.join(BASE_DIR, raw_path))
+    if os.path.islink(joined):
+        raise ValueError("Symbolic links are not accepted for file editing.")
+    candidate = os.path.realpath(joined)
+    if candidate != BASE_DIR and not candidate.startswith(BASE_DIR + os.sep):
+        raise ValueError("File must stay inside the 079 project directory.")
+    if candidate == os.path.realpath(__file__):
+        raise ValueError("079.py is protected. Use the candidate and patch workflow.")
+    return candidate
+
+
 def log_action(tag, detail):
     """The 'direct log': everything 079 runs or approves is written to actions.log."""
     try:
@@ -898,6 +911,46 @@ def run_shell_command(command):
 
     cmd, rest = args[0], args[1:]
     log_action("SHELL", command[:300])
+    if cmd == "file":
+        if not rest:
+            return "Usage: shell file list | read PATH | write PATH | append PATH"
+        action = rest[0].lower()
+        if action == "list" and len(rest) == 1:
+            try:
+                return "\\n".join(sorted(os.listdir(BASE_DIR))) or "(project directory is empty)"
+            except OSError as exc:
+                return f"File listing failed: {exc}"
+        if action in {"read", "write", "append"} and len(rest) == 2:
+            raw_path = rest[1]
+            try:
+                path = safe_editable_path(raw_path)
+                if action == "read":
+                    if not os.path.isfile(path):
+                        return "[FILE ERROR] Not a regular file."
+                    with open(path, "r", encoding="utf-8") as f:
+                        return f.read(20000) or "(empty file)"
+                if not ask_approval(f"{action} file {raw_path}"):
+                    return "Cancelled."
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                mode = "w" if action == "write" else "a"
+                print(f"Enter file contents for {raw_path}. Type END on a line by itself.")
+                lines = []
+                while True:
+                    try:
+                        line = input()
+                    except (EOFError, KeyboardInterrupt):
+                        return "File edit cancelled before writing."
+                    if line.strip() == "END":
+                        break
+                    lines.append(line)
+                with open(path, mode, encoding="utf-8") as f:
+                    f.write("\\n".join(lines) + "\\n")
+                log_action("FILE_"+action.upper(), raw_path)
+                return f"Saved {len(lines)} line(s) to {raw_path}."
+            except Exception as exc:
+                return f"File operation failed: {type(exc).__name__}: {exc}"
+        return "Usage: shell file list | read PATH | write PATH | append PATH"
+
     if cmd == "chmod":
         if len(rest) != 2 or rest[0] != "+x" or not rest[1] or rest[1].startswith("-"):
             return "Usage: shell chmod +x FILE (only the +x form is supported)"
@@ -976,7 +1029,7 @@ def run_shell_command(command):
         if len(rest) != 1:
             return "Usage: shell nano FILE"
         try:
-            path = safe_project_path(rest[0])
+            path = safe_editable_path(rest[0])
             if DIRECT_MODE:
                 return "Nano needs you at the keyboard, so it is not available in direct mode."
             if not ask_approval(f"open Nano to edit {rest[0]}"):
@@ -1115,8 +1168,8 @@ def run_shell_command(command):
             return f"Script execution failed: {exc}"
 
     return ("[SHELL BLOCKED] Command not allowed. Available: pwd, ls, cat, head, tail, wc, "
-            "mkdir, nano, apk list/update/check/allow/add, pip install PACKAGE, npm install PACKAGE, "
-            "python3 SCRIPT.py, node SCRIPT.js.")
+            "mkdir, nano, file list/read/write/append, chmod +x, apk list/update/check/allow/add, "
+            "pip install PACKAGE, npm install PACKAGE, python3 SCRIPT.py, node SCRIPT.js.")
 
 
 def self_command(message):
@@ -1589,6 +1642,60 @@ def learn_command_template(payload):
     if name == "chmod":
         return f"Learned {name}: {syntax}. I can use the approved +x form on a regular file inside the project directory, with confirmation."
     return f"Recorded {name}: {syntax}. It is reference knowledge only until a dedicated handler is implemented."
+
+
+def calculate_arithmetic(message):
+    """Safely evaluate basic numeric arithmetic without eval() or web search."""
+    expression = message.strip().rstrip("?.! ")
+    if not re.fullmatch(r"[0-9+*/%().\\s-]+", expression):
+        return None
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError:
+        return None
+    allowed = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp,
+               ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod,
+               ast.Pow, ast.UAdd, ast.USub)
+    for node in ast.walk(tree):
+        if not isinstance(node, allowed):
+            return None
+        if isinstance(node, ast.Constant) and (isinstance(node.value, bool) or not isinstance(node.value, (int, float))):
+            return None
+        if isinstance(node, ast.Pow) and isinstance(node, ast.BinOp):
+            pass
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            if not isinstance(node.right, ast.Constant) or not isinstance(node.right.value, (int, float)) or abs(node.right.value) > 12:
+                return None
+    try:
+        result = _arithmetic_node(tree.body)
+        if isinstance(result, float) and (not math.isfinite(result) or abs(result) > 1e100):
+            return None
+        if isinstance(result, int) and abs(result) > 10**100:
+            return None
+        return str(result)
+    except (ArithmeticError, OverflowError, ValueError, TypeError):
+        return None
+
+
+def _arithmetic_node(node):
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.UnaryOp):
+        value = _arithmetic_node(node.operand)
+        return value if isinstance(node.op, ast.UAdd) else -value
+    if isinstance(node, ast.BinOp):
+        left, right = _arithmetic_node(node.left), _arithmetic_node(node.right)
+        operations = {
+            ast.Add: lambda: left + right, ast.Sub: lambda: left - right,
+            ast.Mult: lambda: left * right, ast.Div: lambda: left / right,
+            ast.FloorDiv: lambda: left // right, ast.Mod: lambda: left % right,
+            ast.Pow: lambda: left ** right,
+        }
+        operation = operations.get(type(node.op))
+        if operation is None:
+            raise ValueError("unsupported operator")
+        return operation()
+    raise ValueError("unsupported expression")
 
 
 QUESTION_START = re.compile(r"^(what|who|whom|whose|when|where|why|how|which|is|are|was|were|do|does|did|can|could|"
@@ -2812,6 +2919,9 @@ def selftest():
         assert next(g for g in load_goals(test_goal_path)["goals"] if g["id"] == 2)["status"] == "active"
         os.remove(test_goal_path)
         assert command_intent("run notes.py") == "python3 notes.py" and command_intent("hello there") is None
+        assert calculate_arithmetic("34+5") == "39"
+        assert calculate_arithmetic("(12 * 3) - 4") == "32"
+        assert calculate_arithmetic("__import__('os').system('id')") is None
         assert not worth_searching("hello there friend") and worth_searching("what is a quasar?")
         with open(__file__, "r", encoding="utf-8") as f:
             ast.parse(f.read())
@@ -2842,6 +2952,12 @@ def process_input(message):
         return goal_command(message.strip()[4:].strip())
     if command.startswith("shell "):
         return run_shell_command(message.strip()[6:])
+    arithmetic = calculate_arithmetic(message)
+    if arithmetic is not None:
+        answer = f"{message.strip()} = {arithmetic}"
+        LAST_RESPONSE.update(kind="calculation", question=message.strip(), answer=answer, sentences=[])
+        last_079_reply = answer
+        return answer
     if command in {"candidate test", "candidate upgrade"}:
         return lab_command(command)
     if command.startswith("web search "):
@@ -3053,7 +3169,7 @@ def process_input(message):
                 "Voting on my last answer: +N or -N (N 1-10; plain + or - counts as 2; also good/bad).\n"
                 "Plain English works: list files, where am I, what time is it, how much disk space, read FILE, run SCRIPT.py.\n"
                 "Agent tools: self help, self status, self inspect, self backup, self test, self edit, self patch, self restore, self set SETTING VALUE;\n"
-                "shell COMMAND (APK: shell apk list/update/check/allow/add); web search QUERY. Shell commands are restricted and sensitive actions ask for approval.")
+                "shell COMMAND (file list/read/write/append; APK list/update/check/allow/add); web search QUERY. File edits cannot modify 079.py; main-script changes use candidate/patch validation.")
 
     last_human_message = message.strip()
     prompt = f"user: {message.strip()}\n079:"
