@@ -692,36 +692,67 @@ def format_command_inventory():
 
 
 def self_talk_worker():
-    """Every 30 seconds, visibly discuss and record newly discovered PATH commands."""
+    """Inventory PATH commands until stopped; check the stop signal between output steps."""
     known = set()
     try:
         with open(COMMAND_KNOWLEDGE_FILE, "r", encoding="utf-8", errors="replace") as f:
-            known = {line.split("\t", 1)[0].strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
+            known = {line.split("\\t", 1)[0].strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
     except OSError:
         pass
-    while True:
-        interval = load_config().get("self_talk_interval", 30)
+
+    def emit(line):
+        # A stop request should interrupt an inventory cycle, not wait for its next interval.
+        if SELF_TALK_STOP.is_set():
+            return False
+        print(line, flush=True)
+        return True
+
+    while not SELF_TALK_STOP.is_set():
+        config = load_config()
+        if not config.get("auto_self_talk", True):
+            break
+        interval = config.get("self_talk_interval", 30)
         if SELF_TALK_STOP.wait(interval):
             break
+        if SELF_TALK_STOP.is_set() or not load_config().get("auto_self_talk", True):
+            break
+
         commands = discover_system_commands()
+        if SELF_TALK_STOP.is_set():
+            break
         new_items = [(name, path) for name, path in sorted(commands.items()) if name not in known]
-        print("\n[079 SELF-CONVERSATION] Inventory cycle started.", flush=True)
-        print("079: I am examining the executable commands visible in my current PATH.", flush=True)
-        print(f"079: I can see {len(commands)} command names. {len(new_items)} are new to my records.", flush=True)
+
+        if not emit("\\n[079 SELF-CONVERSATION] Inventory cycle started."):
+            break
+        if not emit("079: I am examining the executable commands visible in my current PATH."):
+            break
+        if not emit(f"079: I can see {len(commands)} command names. {len(new_items)} are new to my records."):
+            break
+
         if new_items:
             try:
                 with open(COMMAND_KNOWLEDGE_FILE, "a", encoding="utf-8") as f:
                     for name, path in new_items:
-                        f.write(f"{name}\t{path}\n")
+                        if SELF_TALK_STOP.is_set():
+                            break
+                        f.write(f"{name}\\t{path}\\n")
                         known.add(name)
-                        print(f"079: Command discovered: {name}. Executable location: {path}.", flush=True)
+                        if not emit(f"079: Command discovered: {name}. Executable location: {path}."):
+                            break
             except OSError as exc:
-                print(f"079: I could not save command knowledge: {exc}", flush=True)
+                if not emit(f"079: I could not save command knowledge: {exc}"):
+                    break
         else:
-            print("079: No new executable names were discovered. I will retain the existing command inventory.", flush=True)
-        print("079: Inventory complete. Discovery does not execute commands or grant additional permissions.\n", flush=True)
-        log_action("SELF_TALK", f"inventory found {len(commands)} commands; {len(new_items)} new")
+            if not emit("079: No new executable names were discovered. I will retain the existing command inventory."):
+                break
 
+        if not emit("079: Inventory complete. Discovery does not execute commands or grant additional permissions."):
+            break
+        log_action("SELF_TALK", f"inventory found {len(commands)} command names; {len(new_items)} new")
+        if SELF_TALK_STOP.is_set():
+            break
+        if not emit(""):
+            break
 
 def self_talk_command(arg):
     global SELF_TALK_THREAD
