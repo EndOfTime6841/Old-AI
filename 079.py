@@ -2634,9 +2634,14 @@ def auto_goal_worker():
     save_goals(data)
     while not GOAL_STOP.wait(GOAL_INTERVAL):
         try:
-            level = max(1, min(3, int(progress.get("level", 1))))
-            exercise = random.choice([x for x in GOAL_CURRICULUM if x["level"] <= level])
-            passed, actual, reason = run_goal_exercise(exercise)
+            level = max(1, min(7, int(progress.get("level", 1))))
+            completed_signatures = set(progress.get("completed_signatures", []))
+            available = [x for x in GOAL_CURRICULUM if x["level"] == level and x["signature"] not in completed_signatures]
+            if not available:
+                available = [x for x in GOAL_CURRICULUM if x["level"] == level]
+                completed_signatures = set()
+            exercise = random.choice(available)
+            passed, generated, reason = run_goal_exercise(exercise)
             reward = 10 if passed else -5
             # Reload before saving so a concurrently created user task is preserved.
             data = load_goals()
@@ -2644,16 +2649,22 @@ def auto_goal_worker():
             progress["runs"] = int(progress.get("runs", 0)) + 1
             progress["score"] = int(progress.get("score", 0)) + reward
             progress["streak"] = int(progress.get("streak", 0)) + 1 if passed else 0
-            if progress["streak"] >= 5 and level < 3:
+            completed_signatures = set(progress.get("completed_signatures", []))
+            if passed:
+                completed_signatures.add(exercise["signature"])
+            progress["completed_signatures"] = sorted(completed_signatures)
+            level_successes = sum(1 for x in GOAL_CURRICULUM if x["level"] == level and x["signature"] in completed_signatures)
+            if level_successes >= 10 and level < 7:
                 progress["level"] = level + 1
                 progress["streak"] = 0
-                reason += f" Level {level + 1} unlocked."
+                progress["completed_signatures"] = []
+                reason += f" All 10 objectives passed. Level {level + 1} unlocked."
             data["auto_training"] = progress
             save_goals(data)
             _append_goal_training({
                 "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "level": level, "exercise": exercise["name"], "code": exercise["code"],
-                "expected": exercise["expected"], "actual": actual, "passed": passed,
+                "level": level, "exercise": exercise["name"], "prompt": exercise["prompt"],
+                "generated": generated, "expected": exercise["expected"], "passed": passed,
                 "reward": reward, "score": progress["score"], "reason": reason
             })
             log_action("GOAL_TRAIN", f"level={level} exercise={exercise['name']} passed={passed} reward={reward} score={progress['score']}")
