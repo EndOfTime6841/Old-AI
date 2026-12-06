@@ -3200,18 +3200,29 @@ def selftest():
 
 def process_input(message):
     global model, last_human_message, last_079_reply, AUTO_MODE, AUTO_EDIT, DIRECT_MODE
-    command = message.strip().lower()
-    plan = reasoning_plan(message)
-    for item in plan.get("thoughts", []):
-        thought(item)
-    if plan.get("related"):
-        thought("Related learned terms: " + ", ".join(plan["related"][:6]))
-    if plan.get("intent") == "write_python":
-        result = write_generated_python(message)
-        thought("Code-generation attempt completed; result recorded.")
-        return result
-    if plan.get("intent") == "calculate":
-        thought("Selecting the arithmetic procedure and validating its expression.")
+    raw_message = message.strip()
+    is_slash_command = raw_message.startswith("/")
+    if is_slash_command:
+        message = raw_message[1:].strip()
+        if not message:
+            return "Usage: /COMMAND. Type /help for commands."
+        command = message.lower()
+    else:
+        # Ordinary text is never interpreted as a command or vote.
+        command = "\\x00" + raw_message.lower()
+
+    if not is_slash_command:
+        plan = reasoning_plan(message)
+        for item in plan.get("thoughts", []):
+            thought(item)
+        if plan.get("related"):
+            thought("Related learned terms: " + ", ".join(plan["related"][:6]))
+        if plan.get("intent") == "write_python":
+            result = write_generated_python(message)
+            thought("Code-generation attempt completed; result recorded.")
+            return result
+        if plan.get("intent") == "calculate":
+            thought("Selecting the arithmetic procedure and validating its expression.")
     if command.startswith("learn command "):
         return learn_command_template(message.strip()[14:].strip())
     if command == "self talk" or command.startswith("self talk "):
@@ -3274,10 +3285,15 @@ def process_input(message):
     local_lab_action = lab_natural_intent(message)
     if local_lab_action:
         return lab_command(local_lab_action)
-    vote = parse_vote(command)
+    if command.startswith(("reward ", "vote ", "rate ")):
+        vote = parse_vote(command.split(None, 1)[1])
+        if vote is None or vote == 0:
+            return "Use /reward +5 or /reward -5 (scores from 1 to 10)."
+        return apply_vote(vote)
+    vote = parse_vote(command) if is_slash_command else None
     if vote is not None:
         if vote == 0:
-            return "Use a number from 1 to 10, like +5 or -3. A plain + or - counts as 2."
+            return "Use /reward +5 or /reward -5 (scores from 1 to 10)."
         return apply_vote(vote)
     if command == "direct" or command.startswith("direct "):
         arg = command[6:].strip()
@@ -3434,7 +3450,7 @@ def process_input(message):
         except OSError:
             return "I cannot find the context log."
     if command == "help":
-        return ("Commands: train, teach Q | A, correct ANSWER, evolve [COUNT] (1-100), context, help, exit.\n"
+        return ("Commands: /train, /teach Q | A, /correct ANSWER, /evolve [COUNT] (1-100), /context, /help, /exit.\n"
                 "Learning: learn TOPIC, learn wiki TOPIC, knowledge, auto on/off, auto edit on/off.\n"
                 "Hands-free: direct on/off (no prompts, logged), log, history, clear history.\n"
                 "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
@@ -3452,10 +3468,13 @@ def process_input(message):
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
                 "Learn command: learn command NAME | TEMPLATE | DESCRIPTION. Templates are stored separately; only implemented handlers can execute.\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
-                "Voting on my last answer: +N or -N (N 1-10; plain + or - counts as 2; also good/bad).\n"
+                "Voting on my last answer: /reward +N or /reward -N (N 1-10).\n"
                 "Plain English works: list files, where am I, what time is it, how much disk space, read FILE, run SCRIPT.py.\n"
                 "Agent tools: self help, self status, self inspect, self backup, self test, self edit, self patch, self restore, self set SETTING VALUE;\n"
                 "shell COMMAND (file list/read/write/append/mkdir/copy/move/delete; APK list/update/check/allow/add); web search QUERY. File edits cannot modify 079.py; main-script changes use candidate/patch validation.")
+
+    if is_slash_command:
+        return "Unknown command: /" + message.split()[0].lstrip("/") + ". Type /help for available commands."
 
     last_human_message = message.strip()
     prompt = f"user: {message.strip()}\n079:"
@@ -3529,7 +3548,7 @@ def main():
         GOAL_THREAD.start()
     print("[BOOT] Loading SCP-079 word model...")
     model = train_model(ORDER)
-    print("\n[SCP-079 ONLINE] Commands: train | teach Q | A | correct ANSWER | evolve [COUNT] | self help | shell COMMAND | web search QUERY | context | help | exit")
+    print("\n[SCP-079 ONLINE] Commands use / prefix: /help | /train | /shell COMMAND | /web search QUERY | /exit")
     print(f"Auto mode: {'ON' if AUTO_MODE else 'OFF'} (remembered). Auto edit and direct mode start OFF each session.\n")
     global SELF_TALK_INTERVAL
     SELF_TALK_INTERVAL = config.get("self_talk_interval", 30)
@@ -3549,7 +3568,7 @@ def main():
             break
         if not user_text:
             continue
-        if user_text.lower() in {"exit", "quit"}:
+        if user_text.lower() in {"/exit", "/quit"}:
             print("[SCP-079 OFFLINE]")
             break
         answer = process_input(user_text)
