@@ -162,26 +162,45 @@ def _safe_expression(expression):
 
 def generate_python(message):
     text = message.strip()
-    # Repetition must be represented by a loop, not copied print statements.
     m = re.search(r"""(?:print|display|output)s?\s+(?:the\s+)?(?:word|text)?\s*["'](.+?)["']\s+(?:exactly\s+)?(\d+)\s+times""", text, re.I)
     if m:
         phrase, count = m.group(1), int(m.group(2))
-        if not 1 <= count <= 1000:
-            return None
+        if not 1 <= count <= 1000: return None
         return "for _ in range(" + str(count) + "):\n    print(" + repr(phrase) + ")\n"
-    m = re.search(r"""(?:print|display|output)s?\s+(?:the\s+)?numbers?\s+from\s+(-?\d+)\s+to\s+(-?\d+)""", text, re.I)
+    m = re.search(r"""(?:print|display|output)s?\s+(?:every\s+)?(?:the\s+)?(?:numbers?|integers?)\s+from\s+(-?\d+)\s+to\s+(-?\d+)""", text, re.I)
     if m:
         first, last = int(m.group(1)), int(m.group(2))
-        if abs(last-first) > 1000:
-            return None
+        if abs(last-first) > 1000: return None
         step = 1 if last >= first else -1
         return "for number in range(" + str(first) + ", " + str(last + step) + ", " + str(step) + "):\n    print(number)\n"
-    m = re.search(r"(?:calculate|compute)\s+(.+)", text, re.I)
+    m = re.search(r"""sum (?:of )?(?:all )?(?:integers|numbers) from (-?\d+) to (-?\d+)""", text, re.I)
+    if m:
+        first, last = int(m.group(1)), int(m.group(2))
+        if abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return "total = 0\nfor number in range(" + str(first) + ", " + str(last + step) + ", " + str(step) + "):\n    total += number\nprint(total)\n"
+    m = re.search(r"""sum (?:of )?even (?:integers|numbers) from (-?\d+) to (-?\d+)""", text, re.I)
+    if m:
+        first, last = int(m.group(1)), int(m.group(2))
+        if abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return "total = 0\nfor number in range(" + str(first) + ", " + str(last + step) + ", " + str(step) + "):\n    if number % 2 == 0:\n        total += number\nprint(total)\n"
+    m = re.search(r"""count multiples of (\d+) from (-?\d+) to (-?\d+)""", text, re.I)
+    if m:
+        divisor, first, last = map(int, m.groups())
+        if divisor == 0 or abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return "count = 0\nfor number in range(" + str(first) + ", " + str(last + step) + ", " + str(step) + "):\n    if number % " + str(divisor) + " == 0:\n        count += 1\nprint(count)\n"
+    m = re.search(r"""factorial of (\d+)""", text, re.I)
+    if m:
+        value = int(m.group(1))
+        if value > 100: return None
+        return "result = 1\nfor factor in range(2, " + str(value + 1) + "):\n    result *= factor\nprint(result)\n"
+    m = re.search(r"""calculate (?:the )?expression (.+)""", text, re.I)
     if m and _safe_expression(m.group(1).strip().rstrip("?.!")):
         return "answer = " + m.group(1).strip().rstrip("?.!") + "\nprint(answer)\n"
     m = re.search(r"""(?:print|display|output)s?\s+(?:the\s+text\s+)?["'](.+?)["']""", text, re.I)
-    if m:
-        return "print(" + repr(m.group(1)) + ")\n"
+    if m: return "print(" + repr(m.group(1)) + ")\n"
     return None
 
 def classify(message, memory_path):
@@ -2551,21 +2570,52 @@ def build_goal_curriculum():
     for level in range(1, 8):
         for index in range(10):
             seed = level * 17 + index * 3
-            if level in (1, 3, 5, 7):
-                count = 2 + (seed % 9)
-                phrase = words[(index + level) % len(words)]
+            first = index + level
+            last = first + 3 + (seed % 5)
+            if level == 1:
+                phrase, count = words[index], 2 + (seed % 8)
                 prompt = f'Write a Python program that prints the word "{phrase}" exactly {count} times using a loop.'
                 expected = (phrase + "\n") * count
-                name = f"loop repetition {index + 1}"
-            else:
-                first = (index - 4) if level == 6 else index + level
-                last = first + 2 + (seed % 7)
+                required = ["For"]
+                name = "loop repetition"
+            elif level == 2:
                 prompt = f"Write a Python program that prints every integer from {first} to {last}, inclusive, using a loop."
                 expected = "".join(str(n) + "\n" for n in range(first, last + 1))
-                name = f"inclusive range {index + 1}"
+                required = ["For"]
+                name = "inclusive range"
+            elif level == 3:
+                prompt = f"Calculate the sum of all integers from {first} to {last} using a loop."
+                expected = str(sum(range(first, last + 1))) + "\n"
+                required = ["For", "AugAssign"]
+                name = "accumulation"
+            elif level == 4:
+                prompt = f"Calculate the sum of even integers from {first} to {last} using a loop and a condition."
+                expected = str(sum(n for n in range(first, last + 1) if n % 2 == 0)) + "\n"
+                required = ["For", "If", "AugAssign"]
+                name = "loop and condition"
+            elif level == 5:
+                divisor = 2 + (index % 4)
+                prompt = f"Count multiples of {divisor} from {first} to {last} using a loop and a condition."
+                expected = str(sum(1 for n in range(first, last + 1) if n % divisor == 0)) + "\n"
+                required = ["For", "If", "AugAssign"]
+                name = "conditional counting"
+            elif level == 6:
+                value = 2 + (seed % 10)
+                prompt = f"Calculate the factorial of {value} using a loop."
+                result = 1
+                for factor in range(2, value + 1): result *= factor
+                expected = str(result) + "\n"
+                required = ["For", "AugAssign"]
+                name = "iterative algorithm"
+            else:
+                expression = f"{first} * {last} + {index}"
+                prompt = f"Calculate the expression {expression} and print the result."
+                expected = str(first * last + index) + "\n"
+                required = ["Assign"]
+                name = "combined calculation"
             exercises.append({
                 "level": level, "name": name, "prompt": prompt,
-                "expected": expected, "required_ast": ["For"],
+                "expected": expected, "required_ast": required,
                 "signature": hashlib.sha256((prompt + "|" + expected).encode("utf-8")).hexdigest()
             })
     return exercises
