@@ -696,7 +696,7 @@ def self_talk_worker():
     known = set()
     try:
         with open(COMMAND_KNOWLEDGE_FILE, "r", encoding="utf-8", errors="replace") as f:
-            known = {line.split("\\t", 1)[0].strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
+            known = {line.split("\t", 1)[0].strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
     except OSError:
         pass
 
@@ -722,7 +722,7 @@ def self_talk_worker():
             break
         new_items = [(name, path) for name, path in sorted(commands.items()) if name not in known]
 
-        if not emit("\\n[079 SELF-CONVERSATION] Inventory cycle started."):
+        if not emit("\n[079 SELF-CONVERSATION] Inventory cycle started."):
             break
         if not emit("079: I am examining the executable commands visible in my current PATH."):
             break
@@ -735,7 +735,7 @@ def self_talk_worker():
                     for name, path in new_items:
                         if SELF_TALK_STOP.is_set():
                             break
-                        f.write(f"{name}\\t{path}\\n")
+                        f.write(f"{name}\t{path}\n")
                         known.add(name)
                         if not emit(f"079: Command discovered: {name}. Executable location: {path}."):
                             break
