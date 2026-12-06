@@ -71,6 +71,7 @@ GOAL_THREAD = None
 GOAL_STOP = threading.Event()
 GOAL_TRAINING_FILE = os.path.join(BASE_DIR, "goal_training.jsonl")
 COMMAND_KNOWLEDGE_FILE = os.path.join(BASE_DIR, "command_knowledge.txt")
+SELF_CONTEXT_FILE = os.path.join(BASE_DIR, "self_context.json")
 COMMAND_TEMPLATES_FILE = os.path.join(BASE_DIR, "command_templates.txt")
 SELF_TALK_INTERVAL = 30
 SELF_TALK_THREAD = None
@@ -905,6 +906,61 @@ def format_command_inventory():
     return "Commands visible in this environment:\n" + ", ".join(sorted(commands))
 
 
+def load_self_context(path=None):
+    """Load persistent notes about 079's own previous self-conversation tasks."""
+    path = path or SELF_CONTEXT_FILE
+    default = {
+        "version": 1, "starter_shown": False, "cycle_count": 0,
+        "last_inventory_fingerprint": "", "last_inventory_count": 0,
+        "last_inventory_new_count": 0, "last_task": "", "last_result": "",
+        "last_no_change_notice": "", "recent_tasks": [],
+    }
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            default.update({k: saved[k] for k in default if k in saved})
+    except (OSError, ValueError, TypeError):
+        pass
+    if not isinstance(default.get("recent_tasks"), list):
+        default["recent_tasks"] = []
+    return default
+
+
+def save_self_context(context, path=None):
+    """Atomically persist self-context without touching conversation training data."""
+    path = path or SELF_CONTEXT_FILE
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(context, f, indent=2)
+            f.write("\n")
+        os.replace(tmp, path)
+        return True
+    except OSError as exc:
+        log_event("SELF_CONTEXT", f"could not save self-context: {exc}")
+        return False
+
+
+def command_inventory_fingerprint(commands):
+    """Stable signature for the visible command-name/path inventory."""
+    material = "\n".join(f"{name}\t{path}" for name, path in sorted(commands.items()))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def record_self_context_task(context, task, result, path=None):
+    """Remember completed work so identical tasks are not repeated blindly."""
+    context["cycle_count"] = int(context.get("cycle_count", 0)) + 1
+    context["last_task"] = str(task)[:160]
+    context["last_result"] = str(result)[:300]
+    recent = context.setdefault("recent_tasks", [])
+    recent.append({"task": str(task)[:160], "result": str(result)[:300],
+                   "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+    context["recent_tasks"] = recent[-20:]
+    save_self_context(context, path)
+    return context
+
+
 def self_talk_worker():
     """Inventory PATH commands until stopped; check the stop signal between output steps."""
     known = set()
@@ -921,6 +977,19 @@ def self_talk_worker():
         print(line, flush=True)
         return True
 
+    context = load_self_context()
+
+    # Persist a one-time opening question so the first self-conversation has direction.
+    if not context.get("starter_shown"):
+        if emit("\n[079 SELF-CONVERSATION] Initialisation.") and emit(
+            "079: I have just begun observing this environment. What do I already know, what has changed, and what should I investigate next?"
+        ):
+            context["starter_shown"] = True
+            record_self_context_task(
+                context, "initial self-conversation prompt",
+                "Started with a question about existing knowledge, environmental changes, and the next useful investigation.",
+            )
+
     while not SELF_TALK_STOP.is_set():
         config = load_config()
         if not config.get("auto_self_talk", True):
@@ -934,7 +1003,18 @@ def self_talk_worker():
         commands = discover_system_commands()
         if SELF_TALK_STOP.is_set():
             break
+
+        fingerprint = command_inventory_fingerprint(commands)
         new_items = [(name, path) for name, path in sorted(commands.items()) if name not in known]
+
+        # Skip the same PATH snapshot until its contents actually change.
+        if fingerprint == context.get("last_inventory_fingerprint"):
+            if context.get("last_no_change_notice") != fingerprint:
+                emit("[079 SELF-CONTEXT] The executable inventory is unchanged since my previous check. Repeating it would add no information; I will wait for a change or another objective.")
+                context["last_no_change_notice"] = fingerprint
+                save_self_context(context)
+                log_event("SELF_CONTEXT", "skipped duplicate command inventory; environment unchanged")
+            continue
 
         if not emit("\n[079 SELF-CONVERSATION] Inventory cycle started."):
             break
@@ -962,6 +1042,14 @@ def self_talk_worker():
 
         if not emit("079: Inventory complete. Discovery does not execute commands or grant additional permissions."):
             break
+        context["last_inventory_fingerprint"] = fingerprint
+        context["last_inventory_count"] = len(commands)
+        context["last_inventory_new_count"] = len(new_items)
+        context["last_no_change_notice"] = ""
+        record_self_context_task(
+            context, "inspect executable command inventory",
+            f"Found {len(commands)} command names; recorded {len(new_items)} new names. No commands were executed.",
+        )
         log_action("SELF_TALK", f"inventory found {len(commands)} command names; {len(new_items)} new")
         if SELF_TALK_STOP.is_set():
             break
@@ -3809,6 +3897,22 @@ def selftest():
         assert callable(run_goal_exercise) and callable(auto_goal_command)
         assert callable(discover_system_commands) and callable(self_talk_worker) and callable(self_talk_command)
         assert callable(format_command_inventory)
+        context_test_path = os.path.join(LAB_DIR, "selftest_self_context.json")
+        if os.path.exists(context_test_path):
+            os.remove(context_test_path)
+        context_probe = load_self_context(context_test_path)
+        assert context_probe["starter_shown"] is False and context_probe["cycle_count"] == 0
+        assert save_self_context(context_probe, context_test_path)
+        record_self_context_task(context_probe, "test task", "test result", context_test_path)
+        context_loaded = load_self_context(context_test_path)
+        assert context_loaded["cycle_count"] == 1 and context_loaded["last_task"] == "test task"
+        assert context_loaded["recent_tasks"][-1]["result"] == "test result"
+        inventory_a = {"python": "/bin/python", "ls": "/bin/ls"}
+        inventory_b = {"python": "/bin/python", "ls": "/bin/ls"}
+        inventory_c = {"python": "/usr/bin/python", "ls": "/bin/ls"}
+        assert command_inventory_fingerprint(inventory_a) == command_inventory_fingerprint(inventory_b)
+        assert command_inventory_fingerprint(inventory_a) != command_inventory_fingerprint(inventory_c)
+        os.remove(context_test_path)
         assert isinstance(discover_system_commands(), dict)
         assert "chmod" in BARE_COMMANDS
         assert command_intent("make script.py executable") == "chmod +x script.py"
