@@ -93,7 +93,7 @@ MAX_KNOWLEDGE = 20000      # sentences kept in knowledge.jsonl
 # Commands are parsed and executed without shell=True. Never add sh, bash, eval,
 # arbitrary command strings, or unrestricted filesystem deletion here.
 READ_COMMANDS = {"pwd", "ls", "whoami", "uname", "date", "uptime", "df", "cat", "head", "tail", "wc"}
-CONFIG_DEFAULTS = {"order": ORDER, "temperature": GEN_TEMP, "top_k": TOP_K, "auto_mode": False, "auto_goal": False, "auto_self_talk": True}
+CONFIG_DEFAULTS = {"order": ORDER, "temperature": GEN_TEMP, "top_k": TOP_K, "auto_mode": False, "auto_goal": False, "auto_self_talk": True, "self_talk_interval": 30}
 
 STARTER_CORPUS = r'''# SCP-079 WORD MODEL STARTER CORPUS
 # Dialogue format: user: for human input; 079: for SCP-079 responses.
@@ -318,6 +318,7 @@ def load_config():
     config["auto_mode"] = bool(config["auto_mode"])
     config["auto_goal"] = bool(config.get("auto_goal", False))
     config["auto_self_talk"] = bool(config.get("auto_self_talk", True))
+    config["self_talk_interval"] = max(5, min(3600, int(config.get("self_talk_interval", 30))))
     return config
 
 
@@ -374,6 +375,18 @@ def discover_system_commands():
     return found
 
 
+def format_command_inventory():
+    """Refresh and display executable names and common shell built-ins."""
+    commands = discover_system_commands()
+    try:
+        with open(COMMAND_KNOWLEDGE_FILE, "a", encoding="utf-8") as f:
+            for name, path in sorted(commands.items()):
+                f.write(f"{name}\t{path}\n")
+    except OSError:
+        pass
+    return "Commands visible in this environment:\n" + ", ".join(sorted(commands))
+
+
 def self_talk_worker():
     """Every 30 seconds, visibly discuss and record newly discovered PATH commands."""
     known = set()
@@ -382,7 +395,10 @@ def self_talk_worker():
             known = {line.split("\t", 1)[0].strip() for line in f if line.strip() and not line.lstrip().startswith("#")}
     except OSError:
         pass
-    while not SELF_TALK_STOP.wait(SELF_TALK_INTERVAL):
+    while True:
+        interval = load_config().get("self_talk_interval", 30)
+        if SELF_TALK_STOP.wait(interval):
+            break
         commands = discover_system_commands()
         new_items = [(name, path) for name, path in sorted(commands.items()) if name not in known]
         print("\n[079 SELF-CONVERSATION] Inventory cycle started.", flush=True)
@@ -420,9 +436,21 @@ def self_talk_command(arg):
         save_config(config)
         SELF_TALK_STOP.set()
         return "Self-conversation disabled."
+    if low.startswith("interval "):
+        try:
+            seconds = int(low.split(None, 1)[1])
+        except (ValueError, IndexError):
+            return "Use: self talk interval 30"
+        if not 5 <= seconds <= 3600:
+            return "Choose an interval from 5 to 3600 seconds."
+        config["self_talk_interval"] = seconds
+        save_config(config)
+        return f"Self-conversation interval saved: {seconds} seconds."
     if low in {"", "status"}:
         return (f"Self-conversation: {'ON' if config.get('auto_self_talk', True) else 'OFF'}; "
-                f"interval: {SELF_TALK_INTERVAL} seconds; knowledge: command_knowledge.txt.")
+                f"interval: {config.get('self_talk_interval', 30)} seconds; knowledge: command_knowledge.txt.")
+    if low == "commands":
+        return format_command_inventory()
     if low == "now":
         commands = discover_system_commands()
         known = set()
@@ -436,7 +464,7 @@ def self_talk_command(arg):
             for name, path in new_items:
                 f.write(f"{name}\t{path}\n")
         return f"Inventory complete. Found {len(commands)} executable names; recorded {len(new_items)} new ones in command_knowledge.txt. No commands were executed."
-    return "Use: self talk on | off | status | now"
+    return "Use: self talk on | off | status | now | commands | interval SECONDS"
 
 
 def ensure_source_file():
@@ -2684,6 +2712,7 @@ def selftest():
         assert len(GOAL_CURRICULUM) >= 6 and all("expected" in item and "code" in item for item in GOAL_CURRICULUM)
         assert callable(run_goal_exercise) and callable(auto_goal_command)
         assert callable(discover_system_commands) and callable(self_talk_worker) and callable(self_talk_command)
+        assert callable(format_command_inventory)
         assert isinstance(discover_system_commands(), dict)
         assert run_goal_exercise(GOAL_CURRICULUM[0])[0], "the first expected-result exercise must pass"
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
@@ -2925,7 +2954,8 @@ def process_input(message):
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Objectives: goals, goal next, goal done ID, goal add TITLE, task DESCRIPTION.\n"
                 "Background training: auto goal on/off/status (saved); results in goal_training.jsonl.\n"
-                "Self-conversation: self talk on/off/status/now; inventories PATH executables and common shell built-ins every 30 seconds in command_knowledge.txt.\n"
+                "Self-conversation: self talk on/off/status/now; self talk interval SECONDS (5-3600, saved).\n"
+                "Available commands: use self talk commands to list PATH executables and common shell built-ins.\n"
                 "Trusted web sources: source.txt (one HTTPS base URL per line); search and learning use only listed sources.\n"
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
@@ -3004,6 +3034,11 @@ def main():
     model = train_model(ORDER)
     print("\n[SCP-079 ONLINE] Commands: train | teach Q | A | correct ANSWER | evolve [COUNT] | self help | shell COMMAND | web search QUERY | context | help | exit")
     print(f"Auto mode: {'ON' if AUTO_MODE else 'OFF'} (remembered). Auto edit and direct mode start OFF each session.\n")
+    global SELF_TALK_INTERVAL
+    SELF_TALK_INTERVAL = config.get("self_talk_interval", 30)
+    print("[BOOT] Available commands:")
+    print(format_command_inventory())
+    print()
     if config.get("auto_self_talk", True):
         SELF_TALK_STOP.clear()
         SELF_TALK_THREAD = threading.Thread(target=self_talk_worker, name="079-self-talk", daemon=True)
