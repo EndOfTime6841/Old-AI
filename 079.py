@@ -2749,8 +2749,8 @@ def run_goal_exercise(exercise):
     missing = [name for name in exercise.get("required_ast", []) if name not in node_names]
     if missing:
         return False, source, "Required procedural structure missing: " + ", ".join(missing)
-    if source.count("print(") > 1 and not any(isinstance(node, (ast.For, ast.While)) for node in ast.walk(tree)):
-        return False, source, "Rejected: repeated print statements are not a procedural solution."
+    # Multiple print calls are valid in branches (for example, if/else).
+    # Required AST nodes and exact runtime output are the actual acceptance criteria.
     os.makedirs(LAB_DIR, exist_ok=True)
     fd, script_path = tempfile.mkstemp(prefix="goal-", suffix=".py", dir=LAB_DIR)
     try:
@@ -3373,6 +3373,9 @@ def selftest():
         assert command_intent("mark tools/test.py executable") == "chmod +x tools/test.py"
         assert ensure_reasoner(), "reasoning core must load before procedural curriculum tests"
         assert all(run_goal_exercise(item)[0] for item in GOAL_CURRICULUM if item["level"] == 1), "all ten Python fundamentals must generate and pass"
+        branch_test = next(x for x in GOAL_CURRICULUM if x["level"] == 1 and x["name"] == "if and else")
+        branch_passed, branch_source, branch_reason = run_goal_exercise(branch_test)
+        assert branch_passed and "if " in branch_source and "else:" in branch_source, ("if/else with two print calls must pass: " + branch_reason)
         assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 4))[0], "mixed loop/condition/accumulator task must pass"
         assert run_goal_exercise(next(x for x in GOAL_CURRICULUM if x["level"] == 6))[0], "factorial procedure must pass"
         test_goal_path = os.path.join(LAB_DIR, "selftest_goals.json")
