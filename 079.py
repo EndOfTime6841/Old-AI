@@ -442,7 +442,7 @@ HISTORY = []               # recent conversation turns, saved in conversation.js
 MAX_HISTORY = 10
 LAST_RESPONSE = {}         # what the last answer was and where it came from, for +N / -N votes
 LAST_KNOWLEDGE = []        # learned sentences used by the last knowledge answer
-BLOCK_SCORE = -4           # an answer or sentence at or below this is no longer used
+BLOCK_SCORE = -5           # -1 to -4 are quality labels; -5 or lower blocks reuse
 LEARN_SCORE = 4            # a generated answer at or above this is saved as a taught example
 TEACH_COUNT = 0
 MAX_KNOWLEDGE = 20000      # sentences kept in knowledge.jsonl
@@ -1430,6 +1430,8 @@ def load_votes():
             data[key] = {}
     if not isinstance(data.get("learned"), list):
         data["learned"] = []
+    if not isinstance(data.get("ratings"), dict):
+        data["ratings"] = {}
     return data
 
 
@@ -1464,9 +1466,12 @@ def knowledge_answer(message, max_sentences=2, focus=None):
             continue
         weight = sum(math.log(1 + n / (1 + doc_freq[w])) * (3 if w in focus_words else 1) for w in shared)
         coverage = len(shared) / len(query)
-        multiplier = max(0.0, min(4.0, 1 + 0.25 * sentence_votes.get(item["s"], 0)))
-        if multiplier <= 0:  # downvoted to -4 or lower: never use this sentence
+        sentence_score = sentence_votes.get(item["s"], 0)
+        if sentence_score <= BLOCK_SCORE:
             continue
+        # Negative ratings down-rank; only -5 or lower blocks reuse.
+        rating_penalties = {-1: 0.8, -2: 0.6, -3: 0.3, -4: 0.1}
+        multiplier = rating_penalties.get(sentence_score, max(0.1, min(4.0, 1 + 0.25 * sentence_score)))
         scored.append((weight * coverage * multiplier, coverage, item))
     if not scored:
         return None
@@ -2977,41 +2982,54 @@ def parse_vote(command):
 
 
 def apply_vote(amount):
-    """Apply a signed vote to the last answer, according to where that answer came from."""
+    """Record a semantic quality label for the last answer, or a positive preference."""
     kind = LAST_RESPONSE.get("kind")
     if kind == "command":
         return "That was a command result, so there is nothing to rate."
     if kind in (None, "default"):
         return "I have no answer of mine to rate yet. Ask me something, or use: teach QUESTION | ANSWER"
     clamp = lambda v: max(-10, min(10, v))
+    rating_labels = {-1: "related, close", -2: "related, vague",
+                     -3: "not related", -4: "complete nonsense"}
     votes = load_votes()
     if kind == "knowledge":
         sentences = LAST_RESPONSE.get("sentences", [])
         for sentence in sentences:
-            votes["sentences"][sentence] = clamp(votes["sentences"].get(sentence, 0) + amount)
+            old = votes["sentences"].get(sentence, 0)
+            score = amount if amount < 0 else clamp(old + amount)
+            votes["sentences"][sentence] = score
+            votes["ratings"]["sentence:" + sentence] = (
+                "never say again" if amount <= BLOCK_SCORE else rating_labels.get(amount, "positive preference")
+            )
         save_votes(votes)
-        score = votes["sentences"][sentences[0]] if sentences else 0
+        score = votes["sentences"].get(sentences[0], 0) if sentences else 0
         log_event("VOTE", f"{amount:+d} on {len(sentences)} learned sentence(s)")
-        if score <= BLOCK_SCORE:
-            return f"Recorded {amount:+d}. I will not use those learned sentences again."
-        return (f"Recorded {amount:+d} for {len(sentences)} learned sentence(s) (score now {score:+d}). "
-                f"Positive scores rank higher; at {BLOCK_SCORE} or lower I stop using a sentence.")
+        if amount <= BLOCK_SCORE:
+            return f"Recorded {amount:+d}: never say that again. Those learned sentences are blocked."
+        if amount < 0:
+            return f"Recorded {amount:+d}: {rating_labels[amount]}. I will down-rank those sentences without blocking them."
+        return f"Recorded +{amount} for {len(sentences)} learned sentence(s) (score now {score:+d})."
     answer = LAST_RESPONSE.get("answer", "")
-    score = clamp(votes["answers"].get(answer, 0) + amount)
+    old = votes["answers"].get(answer, 0)
+    score = amount if amount < 0 else clamp(old + amount)
     votes["answers"][answer] = score
-    message = f"Recorded {amount:+d} (score now {score:+d})."
-    if kind == "generated" and score >= LEARN_SCORE and answer not in votes["learned"]:
-        if save_training_pair(LAST_RESPONSE.get("question", ""), answer):
-            votes["learned"].append(answer)
-            message += " That reached +4, so I learned it as an example for that question."
-    elif score <= BLOCK_SCORE:
-        message += " I will not reuse that answer again. Use 'correct ANSWER' to give me a better one."
-    elif score < 0:
-        message += " I will prefer other answers when I have them."
-    elif kind == "generated":
-        message += f" Reach +{LEARN_SCORE} in total and I will learn it as an example."
+    votes["ratings"]["answer:" + answer] = (
+        "never say again" if amount <= BLOCK_SCORE else rating_labels.get(amount, "positive preference")
+    )
+    if amount <= BLOCK_SCORE:
+        message = f"Recorded {amount:+d}: never say that again. I will block this answer from reuse."
+    elif amount < 0:
+        message = f"Recorded {amount:+d}: {rating_labels[amount]}. I will down-rank it, but not block it."
     else:
-        message += " I will prefer this answer over similar ones."
+        message = f"Recorded +{amount} (score now {score:+d})."
+        if kind == "generated" and score >= LEARN_SCORE and answer not in votes["learned"]:
+            if save_training_pair(LAST_RESPONSE.get("question", ""), answer):
+                votes["learned"].append(answer)
+                message += " That reached +4, so I learned it as an example for that question."
+        elif kind == "generated":
+            message += f" Reach +{LEARN_SCORE} in total and I will learn it as an example."
+        else:
+            message += " I will prefer this answer over similar ones."
     save_votes(votes)
     log_event("VOTE", f"{amount:+d} on {kind} answer: {answer[:80]}")
     return message
@@ -5003,7 +5021,7 @@ def process_input(message):
                 "Command syntax: syntax (view command patterns), edit syntax vocab (syntax_vocab.txt).\n"
                 "Learn command: learn command NAME | TEMPLATE | DESCRIPTION. Templates are stored separately; only implemented handlers can execute.\n"
                 "Files and memory: open seed text, open knowledge, edit seed text, edit 079.py, forget WORD, unteach WORD.\n"
-                "Voting on my last answer: /reward +N or /reward -N (N 1-10).\n"
+                "Response feedback: /reward -1 close, -2 vague, -3 unrelated, -4 nonsense, -5 or lower never reuse; +N prefers an answer.\n"
                 "Plain English works: list files, where am I, what time is it, how much disk space, read FILE, run SCRIPT.py.\n"
                 "Agent tools: self help, self status, self inspect, self backup, self test, self edit, self patch, self restore, self set SETTING VALUE;\n"
                 "shell COMMAND (file list/read/write/append/mkdir/copy/move/delete; APK list/update/check/allow/add); web search QUERY. File edits cannot modify 079.py; main-script changes use candidate/patch validation.")
