@@ -2292,8 +2292,15 @@ def neural_training_worker():
                 return
 
 
-def record_neural_turn(question, answer):
+def start_neural_training():
     global NEURAL_TRAIN_THREAD
+    with NEURAL_LOCK:
+        if len(NEURAL_PENDING) >= NEURAL_BATCH_SIZE and (NEURAL_TRAIN_THREAD is None or not NEURAL_TRAIN_THREAD.is_alive()):
+            NEURAL_TRAIN_THREAD = threading.Thread(target=neural_training_worker, name="079-neural-trainer", daemon=True)
+            NEURAL_TRAIN_THREAD.start()
+
+
+def record_neural_turn(question, answer):
     if NEURAL is None:
         return
     with NEURAL_LOCK:
@@ -2302,9 +2309,7 @@ def record_neural_turn(question, answer):
             del NEURAL_PENDING[:-100]
         if not save_neural_pending():
             return
-        if len(NEURAL_PENDING) >= NEURAL_BATCH_SIZE and (NEURAL_TRAIN_THREAD is None or not NEURAL_TRAIN_THREAD.is_alive()):
-            NEURAL_TRAIN_THREAD = threading.Thread(target=neural_training_worker, name="079-neural-trainer", daemon=True)
-            NEURAL_TRAIN_THREAD.start()
+    start_neural_training()
 
 
 def neural_status():
@@ -4702,6 +4707,7 @@ def main():
     load_history()
     ensure_neural_files()
     load_neural_state()
+    start_neural_training()  # resume any complete batch left by an interrupted session
     ensure_vocab_files()
     ensure_source_file()
     if ensure_reasoner():
