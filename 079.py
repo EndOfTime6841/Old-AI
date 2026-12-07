@@ -2084,7 +2084,7 @@ class TinyNeuralNetwork:
 
     def load_dict(self, data):
         try:
-            if data.get("version") != self.VERSION:
+            if not isinstance(data, dict) or data.get("version") != self.VERSION:
                 return False
             w1, b1 = data["w1"], data["b1"]
             w2, b2 = data["w2"], data["b2"]
@@ -2253,10 +2253,19 @@ def _flush_neural_batch_locked():
     if NEURAL is None or len(NEURAL_PENDING) < NEURAL_BATCH_SIZE:
         return False
     batch = list(NEURAL_PENDING[:NEURAL_BATCH_SIZE])
+    previous_state = NEURAL.to_dict()
+    previous_pending = list(NEURAL_PENDING)
     try:
         language_examples = NEURAL.train_batch(batch)
         next_batch = NEURAL.batches
         if not save_neural_state(checkpoint=(next_batch % 5 == 0)):
+            NEURAL.load_dict(previous_state)
+            return False
+        del NEURAL_PENDING[:NEURAL_BATCH_SIZE]
+        if not save_neural_pending():
+            NEURAL_PENDING[:] = previous_pending
+            NEURAL.load_dict(previous_state)
+            save_neural_state()
             return False
         record = {"batch": next_batch, "turns": batch, "language_examples": language_examples,
                   "trained_at": time.time()}
@@ -2264,18 +2273,17 @@ def _flush_neural_batch_locked():
         try:
             with open(NEURAL_MEMORY_FILE, "r", encoding="utf-8") as f:
                 existing = f.readlines()[-1000:]
-        except OSError:
-            pass
-        existing.append(json.dumps(record, ensure_ascii=False) + "\n")
-        memory_temp = NEURAL_MEMORY_FILE + ".tmp"
-        with open(memory_temp, "w", encoding="utf-8") as f:
-            f.writelines(existing)
-        os.replace(memory_temp, NEURAL_MEMORY_FILE)
-        del NEURAL_PENDING[:NEURAL_BATCH_SIZE]
-        save_neural_pending()
+            existing.append(json.dumps(record, ensure_ascii=False) + "\n")
+            memory_temp = NEURAL_MEMORY_FILE + ".tmp"
+            with open(memory_temp, "w", encoding="utf-8") as f:
+                f.writelines(existing)
+            os.replace(memory_temp, NEURAL_MEMORY_FILE)
+        except OSError as exc:
+            print(f"[WARN] Weights were saved, but neural conversation archive was not: {exc}")
         print(f"[NEURAL] Trained batch {next_batch}: {len(batch)} exchanges, {language_examples} language examples.")
         return True
     except (OSError, ValueError, TypeError) as exc:
+        NEURAL.load_dict(previous_state)
         print(f"[WARN] Neural batch was not completed: {exc}")
         return False
 
