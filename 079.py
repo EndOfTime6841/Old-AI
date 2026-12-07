@@ -42,6 +42,7 @@ SOURCE_FILE = os.path.join(BASE_DIR, "source.txt")  # trusted web sources, one b
 LAB_DIR = os.path.join(BASE_DIR, "lab")            # the only place experiments may touch
 EXPERIMENT_FILE = os.path.join(BASE_DIR, "experiments.jsonl")
 CODE_SYNTAX_FILE = os.path.join(BASE_DIR, "python_syntax.txt")  # generated Python learning notes
+MODULE_KNOWLEDGE_FILE = os.path.join(BASE_DIR, "module_knowledge.jsonl")  # static module/API knowledge; never grants execution permission
 GOALS_FILE = os.path.join(BASE_DIR, "goals.json")  # automatically initialized persistent objective queue
 LAB_CANDIDATE_FILE = os.path.join(LAB_DIR, "079_candidate.py")
 CANDIDATE_TEST_FILE = os.path.join(LAB_DIR, "candidate_test.json")
@@ -3285,6 +3286,158 @@ def flush_lab_facts():
     return add_knowledge(facts, "lab experiment")
 
 
+
+PYTHON_SYNTAX_NOTES = [
+    "Python source is parsed into an abstract syntax tree (AST); AST inspection does not execute the source.",
+    "An assignment uses name = expression; augmented assignment uses operators such as +=, -=, *=, and /=.",
+    "Expressions produce values; statements perform actions or control program flow.",
+    "A function is defined with def name(parameters): and may send a result back with return.",
+    "Parameters may be positional, keyword-only, have defaults, or collect extra arguments with *args and **kwargs.",
+    "A lambda expression creates a small anonymous function containing one expression.",
+    "A class is defined with class Name:; methods receive the instance as self by convention.",
+    "An if, elif, and else chain selects one branch according to Boolean conditions.",
+    "A for loop iterates over an iterable; range(stop) excludes stop and range(start, stop) excludes stop.",
+    "A while loop repeats while its condition is true; break exits a loop and continue skips to its next iteration.",
+    "try and except handle selected exceptions; else runs when no exception occurred and finally runs during cleanup.",
+    "raise signals an exception; assert checks an assumption and raises AssertionError when it is false.",
+    "with obtains and releases a context-managed resource, such as a file opened with open().",
+    "A list comprehension builds a list; set and dictionary comprehensions build their corresponding containers.",
+    "A generator expression produces values lazily; yield makes a function a generator.",
+    "A dictionary maps hashable keys to values; get(key, default) safely reads a possibly absent key.",
+    "A tuple is immutable; a list is mutable; a set stores unique elements.",
+    "An import statement binds a module; from package import name binds a selected exported name.",
+    "A package groups modules; a dotted import such as urllib.parse refers to a submodule path.",
+    "Importing a module and being authorized to execute code from it are separate decisions.",
+    "A decorator wraps or modifies a function or class and is written with @ above its definition.",
+    "An f-string inserts expression values into text, for example f'value={value}'.",
+    "Unpacking assigns iterable elements to multiple names; * captures remaining items.",
+    "A return statement exits a function; code after return in that function is not reached.",
+    "Local variables belong to a function call; global and nonlocal explicitly refer to outer scopes.",
+    "async def defines a coroutine function; await is used inside async code to wait for an awaitable.",
+    "A docstring is a string literal at the start of a module, class, or function.",
+    "Type annotations document expected types but do not automatically enforce them at runtime.",
+    "The __name__ == '__main__' guard runs a script entry point only when the file is executed directly.",
+    "The standard library is included with Python; third-party packages generally require separate installation."
+]
+
+MODULE_KNOWLEDGE_SEED = {
+    "ast": ("Parse and inspect Python syntax trees", "parse, walk, dump, NodeVisitor, literal_eval",
+            "tree = ast.parse(source); names = [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]"),
+    "collections": ("Specialized container types", "Counter, defaultdict, deque, namedtuple",
+                    "counts = Counter(['a', 'b', 'a'])"),
+    "difflib": ("Compare sequences and produce text differences", "SequenceMatcher, get_close_matches, unified_diff",
+                "matches = difflib.get_close_matches('pritn', ['print', 'input'])"),
+    "gzip": ("Read and write gzip-compressed files", "open, compress, decompress, GzipFile",
+             "with gzip.open('data.txt.gz', 'wt', encoding='utf-8') as file: file.write('data')"),
+    "hashlib": ("Cryptographic hash functions and digests", "sha256, sha1, md5, new, pbkdf2_hmac",
+                "digest = hashlib.sha256(b'data').hexdigest()"),
+    "html.parser": ("Parse HTML documents with a callback-based parser", "HTMLParser, handle_starttag, handle_endtag, handle_data",
+                    "parser = HTMLParser(); parser.feed('<p>text</p>')"),
+    "importlib.util": ("Utilities for inspecting import availability and module specifications", "find_spec, module_from_spec",
+                       "spec = importlib.util.find_spec('json')  # inspection only; does not import the target"),
+    "ipaddress": ("Parse and inspect IPv4 and IPv6 addresses and networks", "ip_address, ip_network, ip_interface",
+                  "address = ipaddress.ip_address('192.0.2.1')"),
+    "json": ("Encode and decode JSON data", "load, loads, dump, dumps, JSONEncoder, JSONDecoder",
+             "data = json.loads('{\"ok\": true}')"),
+    "math": ("Mathematical functions and constants", "sqrt, floor, ceil, factorial, pi, isfinite",
+             "root = math.sqrt(81)"),
+    "os": ("Operating-system interfaces and path/environment operations", "path, environ, getcwd, listdir, makedirs, replace",
+           "name = os.path.basename('/tmp/example.txt')"),
+    "random": ("Pseudo-random number generation", "choice, randint, randrange, shuffle, random, seed",
+               "item = random.choice(['a', 'b', 'c'])"),
+    "re": ("Regular-expression matching and substitution", "search, match, fullmatch, findall, sub, compile",
+           "words = re.findall(r'[A-Za-z]+', 'hello 079')"),
+    "shlex": ("Split and quote shell-like command strings safely for parsing", "split, quote, join, shlex",
+              "parts = shlex.split('echo hello')  # parsing only; does not run a command"),
+    "shutil": ("High-level file operations", "copy2, copyfile, move, rmtree, which, disk_usage",
+               "shutil.copy2('source.txt', 'backup.txt')"),
+    "socket": ("Low-level networking interfaces", "gethostname, getaddrinfo, socket",
+               "host = socket.gethostname()  # this example only reads the local host name"),
+    "subprocess": ("Start and manage external processes", "run, CompletedProcess, PIPE, TimeoutExpired",
+                   "result = subprocess.run([sys.executable, '--version'], capture_output=True, text=True, timeout=5)"),
+    "sys": ("Interpreter and runtime information", "argv, executable, version, path, platform, exit",
+            "version = sys.version"),
+    "tempfile": ("Create temporary files and directories", "mkstemp, mkdtemp, TemporaryDirectory, NamedTemporaryFile",
+                 "with tempfile.TemporaryDirectory() as folder: print(os.path.isdir(folder))"),
+    "threading": ("Thread-based concurrency and synchronization", "Thread, Event, Lock, RLock",
+                  "stop = threading.Event(); worker = threading.Thread(target=stop.wait, daemon=True)"),
+    "time": ("Time access, delays, and formatting", "time, sleep, strftime, monotonic",
+             "stamp = time.strftime('%Y-%m-%d %H:%M:%S')"),
+    "urllib.parse": ("Parse and construct URL components", "urlparse, urlsplit, urlencode, quote, unquote",
+                     "parts = urllib.parse.urlsplit('https://example.org/path')"),
+    "urllib.request": ("Open URLs and construct HTTP requests", "Request, urlopen, urlretrieve",
+                       "request = urllib.request.Request('https://example.org', headers={'User-Agent': '079'})"),
+    "html": ("Package containing HTML-related utilities", "parser submodule: HTMLParser",
+             "from html.parser import HTMLParser"),
+}
+MODULE_ROOTS_FALLBACK = {
+    "ast", "collections", "difflib", "gzip", "hashlib", "html", "importlib",
+    "ipaddress", "json", "math", "os", "random", "re", "shlex", "shutil",
+    "socket", "subprocess", "sys", "tempfile", "threading", "time", "urllib"
+}
+
+def learn_module_knowledge(source=None, tree=None, path=MODULE_KNOWLEDGE_FILE):
+    """Record modules imported by 079.py using AST only; never imports discovered modules."""
+    if source is None:
+        with open(__file__, "r", encoding="utf-8") as source_file:
+            source = source_file.read(2_000_000)
+    if tree is None:
+        tree = ast.parse(source, filename=os.path.basename(__file__))
+    observed = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                name = alias.name
+                observed.setdefault(name, set())
+                observed[name].add(alias.asname or name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            name = node.module
+            observed.setdefault(name, set())
+            observed[name].update(alias.name for alias in node.names if alias.name != "*")
+    records = {}
+    try:
+        with open(path, "r", encoding="utf-8") as existing:
+            for line in existing:
+                try:
+                    record = json.loads(line)
+                    if isinstance(record, dict) and isinstance(record.get("name"), str):
+                        records[record["name"]] = record
+                except (ValueError, TypeError):
+                    continue
+    except OSError:
+        pass
+    stdlib_names = getattr(sys, "stdlib_module_names", MODULE_ROOTS_FALLBACK)
+    for name, imported_names in sorted(observed.items()):
+        root = name.split(".")[0]
+        purpose, api, example = MODULE_KNOWLEDGE_SEED.get(
+            name, MODULE_KNOWLEDGE_SEED.get(root, (
+                "Module imported by the main 079.py program; purpose and API need verification.",
+                "Inspect official documentation and public names before use.",
+                "# No executable example recorded until the API is verified."
+            ))
+        )
+        previous = records.get(name, {})
+        records[name] = {
+            "name": name,
+            "kind": "standard_library" if root in stdlib_names else "third_party_or_unknown",
+            "purpose": purpose,
+            "common_api": api,
+            "example": example,
+            "imported_names": sorted(imported_names),
+            "observed_in": "079.py",
+            "permission": "Knowledge only; does not grant import, shell, network, or execution permission.",
+            "verified": bool(previous.get("verified", False)),
+            "updated": time.strftime("%Y-%m-%d")
+        }
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as output:
+        for name in sorted(records):
+            output.write(json.dumps(records[name], ensure_ascii=False, sort_keys=True) + "\n")
+    os.replace(temp_path, path)
+    return len(observed), len(records)
+
+
 def review_and_learn_code():
     """Inspect a copy of this program and learn syntax metadata without executing the copy."""
     global LAST_CODE_RESEARCH, CODE_SYNTAX_TRAINED, model
@@ -3294,6 +3447,7 @@ def review_and_learn_code():
         with open(LAB_CANDIDATE_FILE, "r", encoding="utf-8") as f:
             source = f.read(2_000_000)
         tree = ast.parse(source, filename="079_candidate.py")
+        module_count, module_total = learn_module_knowledge(source, tree)
         counts = Counter(type(node).__name__ for node in ast.walk(tree))
         functions = sorted(node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)))
         classes = sorted(node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
@@ -3313,6 +3467,7 @@ def review_and_learn_code():
             "An import statement makes a module available to a Python program.",
             "An await expression waits for an awaitable inside an async function.",
             "The Python AST represents source code as structured syntax nodes.",
+            *PYTHON_SYNTAX_NOTES,
             "",
             "Observed syntax node counts in the current candidate:",
         ]
@@ -3336,6 +3491,8 @@ def review_and_learn_code():
             "Execution: NOT RUN. Candidate code was copied and parsed only.",
             "Promotion: NOT AUTOMATIC. The running program was not modified.",
             "Learning output: python_syntax.txt (plain text, non-executable).",
+            f"Module knowledge: {module_count} imports observed; {module_total} module records retained in module_knowledge.jsonl.",
+            "Module discovery is static only; no discovered module was imported or executed.",
         ]
         with open(LAB_REVIEW_FILE, "w", encoding="utf-8") as f:
             f.write("\n".join(report) + "\n")
@@ -4282,6 +4439,8 @@ def selftest():
         assert not is_trusted_source("https://example.com/article", [("en.wikipedia.org", "/")])
         assert not is_trusted_source("http://en.wikipedia.org/wiki/Quasar", [("en.wikipedia.org", "/")])
         assert os.path.basename(CODE_SYNTAX_FILE) == "python_syntax.txt" and callable(review_and_learn_code)
+        assert os.path.basename(MODULE_KNOWLEDGE_FILE) == "module_knowledge.jsonl" and callable(learn_module_knowledge)
+        assert any("AST" in note for note in PYTHON_SYNTAX_NOTES)
         assert len(DEFAULT_GOALS) == 4
         assert len(GOAL_CURRICULUM) == 70 and all("prompt" in item and "expected" in item and "signature" in item for item in GOAL_CURRICULUM)
         assert all(len([x for x in GOAL_CURRICULUM if x["level"] == level]) == 10 for level in range(1, 8))
@@ -4718,6 +4877,11 @@ def main():
     start_neural_training()  # resume any complete batch left by an interrupted session
     ensure_vocab_files()
     ensure_source_file()
+    try:
+        module_count, module_total = learn_module_knowledge()
+        print(f"[BOOT] Module knowledge loaded: {module_count} imports from 079.py; {module_total} module records.")
+    except Exception as exc:
+        log_action("MODULE_KNOWLEDGE", f"initialization failed: {type(exc).__name__}: {exc}")
     if ensure_reasoner():
         vocab_text = load_vocab()
         word_count, link_count = REASONER.learn_from_text(vocab_text, REASONING_MEMORY_FILE)
