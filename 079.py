@@ -2240,7 +2240,7 @@ def load_neural_state():
     try:
         with open(NEURAL_PENDING_FILE, "r", encoding="utf-8") as f:
             pending = json.load(f)
-        NEURAL_PENDING = [item for item in pending if isinstance(item, dict) and "q" in item and "a" in item][-NEURAL_BATCH_SIZE:]
+        NEURAL_PENDING = [item for item in pending if isinstance(item, dict) and "q" in item and "a" in item][-100:]
     except (OSError, ValueError, TypeError):
         NEURAL_PENDING = []
         save_neural_pending()
@@ -2282,7 +2282,8 @@ def record_neural_turn(question, answer):
     if NEURAL is None:
         return
     NEURAL_PENDING.append({"q": str(question)[:1000], "a": str(answer)[:1000], "time": time.time()})
-    del NEURAL_PENDING[:-NEURAL_BATCH_SIZE]
+    if len(NEURAL_PENDING) > 100:
+        del NEURAL_PENDING[:-100]
     if not save_neural_pending():
         return
     if len(NEURAL_PENDING) >= NEURAL_BATCH_SIZE:
