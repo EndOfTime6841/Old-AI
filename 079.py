@@ -86,6 +86,8 @@ NEURAL_CHECKPOINT_DIR = os.path.join(NEURAL_DIR, "checkpoints")
 NEURAL = None
 NEURAL_PENDING = []
 NEURAL_BATCH_SIZE = 5
+NEURAL_LOCK = threading.RLock()
+NEURAL_TRAIN_THREAD = None
 REASONER_VERSION = "3"
 REASONER = None
 CONVERSATION_MODEL = None
@@ -2247,7 +2249,7 @@ def load_neural_state():
     print(f"[NEURAL] Loaded | language steps={NEURAL.language.steps} | context steps={NEURAL.context.steps} | pending={len(NEURAL_PENDING)}/{NEURAL_BATCH_SIZE}")
 
 
-def flush_neural_batch():
+def _flush_neural_batch_locked():
     if NEURAL is None or len(NEURAL_PENDING) < NEURAL_BATCH_SIZE:
         return False
     batch = list(NEURAL_PENDING[:NEURAL_BATCH_SIZE])
@@ -2278,16 +2280,31 @@ def flush_neural_batch():
         return False
 
 
+def neural_training_worker():
+    global NEURAL_TRAIN_THREAD
+    while True:
+        with NEURAL_LOCK:
+            if len(NEURAL_PENDING) < NEURAL_BATCH_SIZE:
+                NEURAL_TRAIN_THREAD = None
+                return
+            if not _flush_neural_batch_locked():
+                NEURAL_TRAIN_THREAD = None
+                return
+
+
 def record_neural_turn(question, answer):
+    global NEURAL_TRAIN_THREAD
     if NEURAL is None:
         return
-    NEURAL_PENDING.append({"q": str(question)[:1000], "a": str(answer)[:1000], "time": time.time()})
-    if len(NEURAL_PENDING) > 100:
-        del NEURAL_PENDING[:-100]
-    if not save_neural_pending():
-        return
-    if len(NEURAL_PENDING) >= NEURAL_BATCH_SIZE:
-        flush_neural_batch()
+    with NEURAL_LOCK:
+        NEURAL_PENDING.append({"q": str(question)[:1000], "a": str(answer)[:1000], "time": time.time()})
+        if len(NEURAL_PENDING) > 100:
+            del NEURAL_PENDING[:-100]
+        if not save_neural_pending():
+            return
+        if len(NEURAL_PENDING) >= NEURAL_BATCH_SIZE and (NEURAL_TRAIN_THREAD is None or not NEURAL_TRAIN_THREAD.is_alive()):
+            NEURAL_TRAIN_THREAD = threading.Thread(target=neural_training_worker, name="079-neural-trainer", daemon=True)
+            NEURAL_TRAIN_THREAD.start()
 
 
 def neural_status():
@@ -2367,7 +2384,8 @@ class WordModel:
             weights = [count ** (1.0 / temperature) for _, count in ranked]
             if NEURAL is not None and (NEURAL.language.steps or NEURAL.context.steps):
                 for index, (candidate, _) in enumerate(ranked):
-                    learned_score = NEURAL.score(prompt, all_tokens, candidate)
+                    with NEURAL_LOCK:
+                        learned_score = NEURAL.score(prompt, all_tokens, candidate)
                     weights[index] *= 0.75 + 0.5 * learned_score
             next_token = random.choices([word for word, _ in ranked], weights=weights, k=1)[0]
             generated.append(next_token)
