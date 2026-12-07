@@ -4989,6 +4989,7 @@ def process_input(message):
                 "Lab (local experiments and files): lab on/off, lab results, lab files, lab inspect, lab read FILE, lab review, lab COMMAND.\n"
                 "Release candidates: candidate test (syntax + self-test in a disposable workspace), candidate upgrade (requires passing test + typed confirmation).\n"
                 "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, vocab fetch HTTPS_URL (trusted plain text, 10 MB max), edit vocab (conversation words only).\n"
+                "Python corpus: /pyvoc paste [LABEL], /pyvoc fetch HTTPS_URL, /pyvoc list; entries are AST-checked, never executed.\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Reasoning: reasoning_core.py is auto-generated; reasoning_memory.json stores vocabulary associations and successful experiences.\n"
                 "Neural learning: /neural shows status; language and context networks train automatically every five remembered exchanges.\n"
