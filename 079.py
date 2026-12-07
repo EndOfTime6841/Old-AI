@@ -2201,12 +2201,12 @@ def save_neural_state(checkpoint=False):
         os.makedirs(NEURAL_CHECKPOINT_DIR, exist_ok=True)
         if checkpoint and os.path.isfile(NEURAL_MODEL_FILE):
             checkpoint_path = os.path.join(
-                NEURAL_CHECKPOINT_DIR, f"weights_batch_{NEURAL.batches:06d}.json"
+                NEURAL_CHECKPOINT_DIR, f"weights_before_batch_{NEURAL.batches:06d}.json"
             )
             shutil.copy2(NEURAL_MODEL_FILE, checkpoint_path)
             checkpoints = sorted(
                 name for name in os.listdir(NEURAL_CHECKPOINT_DIR)
-                if name.startswith("weights_batch_") and name.endswith(".json")
+                if name.startswith("weights_before_batch_") and name.endswith(".json")
             )
             for old_name in checkpoints[:-5]:
                 try:
@@ -2258,8 +2258,17 @@ def flush_neural_batch():
             return False
         record = {"batch": next_batch, "turns": batch, "language_examples": language_examples,
                   "trained_at": time.time()}
-        with open(NEURAL_MEMORY_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        existing = []
+        try:
+            with open(NEURAL_MEMORY_FILE, "r", encoding="utf-8") as f:
+                existing = f.readlines()[-1000:]
+        except OSError:
+            pass
+        existing.append(json.dumps(record, ensure_ascii=False) + "\n")
+        memory_temp = NEURAL_MEMORY_FILE + ".tmp"
+        with open(memory_temp, "w", encoding="utf-8") as f:
+            f.writelines(existing)
+        os.replace(memory_temp, NEURAL_MEMORY_FILE)
         del NEURAL_PENDING[:NEURAL_BATCH_SIZE]
         save_neural_pending()
         print(f"[NEURAL] Trained batch {next_batch}: {len(batch)} exchanges, {language_examples} language examples.")
