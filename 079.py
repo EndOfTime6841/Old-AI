@@ -3438,6 +3438,29 @@ def learn_module_knowledge(source=None, tree=None, path=MODULE_KNOWLEDGE_FILE):
     return len(observed), len(records)
 
 
+
+def ensure_python_syntax_knowledge(path=CODE_SYNTAX_FILE):
+    """Create/extend the plain-text Python syntax notes without executing examples."""
+    try:
+        current = ""
+        try:
+            with open(path, "r", encoding="utf-8") as existing:
+                current = existing.read(1_000_000)
+        except OSError:
+            pass
+        additions = [note for note in PYTHON_SYNTAX_NOTES if note not in current]
+        if not current:
+            current = "# SCP-079 Python syntax knowledge\n# Learning notes only; examples are not executed.\n"
+        if additions:
+            with open(path, "w", encoding="utf-8") as output:
+                output.write(current.rstrip() + "\n\n")
+                output.write("\n".join(additions) + "\n")
+        return len(PYTHON_SYNTAX_NOTES) - len(additions), len(additions)
+    except OSError as exc:
+        log_action("PYTHON_SYNTAX", f"could not initialize syntax notes: {type(exc).__name__}: {exc}")
+        return 0, 0
+
+
 def review_and_learn_code():
     """Inspect a copy of this program and learn syntax metadata without executing the copy."""
     global LAST_CODE_RESEARCH, CODE_SYNTAX_TRAINED, model
@@ -4441,6 +4464,7 @@ def selftest():
         assert os.path.basename(CODE_SYNTAX_FILE) == "python_syntax.txt" and callable(review_and_learn_code)
         assert os.path.basename(MODULE_KNOWLEDGE_FILE) == "module_knowledge.jsonl" and callable(learn_module_knowledge)
         assert any("AST" in note for note in PYTHON_SYNTAX_NOTES)
+        assert callable(ensure_python_syntax_knowledge)
         assert len(DEFAULT_GOALS) == 4
         assert len(GOAL_CURRICULUM) == 70 and all("prompt" in item and "expected" in item and "signature" in item for item in GOAL_CURRICULUM)
         assert all(len([x for x in GOAL_CURRICULUM if x["level"] == level]) == 10 for level in range(1, 8))
@@ -4877,6 +4901,11 @@ def main():
     start_neural_training()  # resume any complete batch left by an interrupted session
     ensure_vocab_files()
     ensure_source_file()
+    try:
+        known_syntax, added_syntax = ensure_python_syntax_knowledge()
+        print(f"[BOOT] Python syntax knowledge ready: {known_syntax + added_syntax} notes ({added_syntax} added).")
+    except Exception as exc:
+        log_action("PYTHON_SYNTAX", f"initialization failed: {type(exc).__name__}: {exc}")
     try:
         module_count, module_total = learn_module_knowledge()
         print(f"[BOOT] Module knowledge loaded: {module_count} imports from 079.py; {module_total} module records.")
