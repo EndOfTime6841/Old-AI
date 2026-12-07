@@ -78,6 +78,14 @@ SELF_TALK_THREAD = None
 SELF_TALK_STOP = threading.Event()
 REASONER_FILE = os.path.join(BASE_DIR, "reasoning_core.py")
 REASONING_MEMORY_FILE = os.path.join(BASE_DIR, "reasoning_memory.json")
+NEURAL_DIR = os.path.join(BASE_DIR, "neural")
+NEURAL_MODEL_FILE = os.path.join(NEURAL_DIR, "neural_weights.json")
+NEURAL_MEMORY_FILE = os.path.join(NEURAL_DIR, "neural_memory.jsonl")
+NEURAL_PENDING_FILE = os.path.join(NEURAL_DIR, "pending_turns.json")
+NEURAL_CHECKPOINT_DIR = os.path.join(NEURAL_DIR, "checkpoints")
+NEURAL = None
+NEURAL_PENDING = []
+NEURAL_BATCH_SIZE = 5
 REASONER_VERSION = "3"
 REASONER = None
 CONVERSATION_MODEL = None
@@ -1977,6 +1985,316 @@ def detokenize(tokens):
     return out
 
 
+
+
+class TinyNeuralNetwork:
+    """Small pure-Python multi-label network using stable feature hashing."""
+    INPUT_SIZE = 64
+    HIDDEN_SIZE = 24
+    OUTPUT_SIZE = 64
+    VERSION = 1
+
+    def __init__(self, seed=1):
+        rng = random.Random(seed)
+        scale = 0.08
+        self.w1 = [[rng.uniform(-scale, scale) for _ in range(self.INPUT_SIZE)]
+                   for _ in range(self.HIDDEN_SIZE)]
+        self.b1 = [0.0] * self.HIDDEN_SIZE
+        self.w2 = [[rng.uniform(-scale, scale) for _ in range(self.HIDDEN_SIZE)]
+                   for _ in range(self.OUTPUT_SIZE)]
+        self.b2 = [0.0] * self.OUTPUT_SIZE
+        self.steps = 0
+        self.learning_rate = 0.035
+
+    @staticmethod
+    def _bucket(token):
+        digest = hashlib.sha256(token.lower().encode("utf-8", errors="ignore")).digest()
+        return int.from_bytes(digest[:4], "big") % TinyNeuralNetwork.INPUT_SIZE
+
+    @classmethod
+    def _features(cls, text):
+        tokens = re.findall(r"[a-zA-Z0-9_]+|[^\\w\\s]", str(text).lower())[:160]
+        vector = [0.0] * cls.INPUT_SIZE
+        for token in tokens:
+            vector[cls._bucket(token)] += 1.0
+        scale = max(1.0, math.sqrt(float(len(tokens))))
+        return [value / scale for value in vector]
+
+    @classmethod
+    def _targets(cls, text):
+        tokens = re.findall(r"[a-zA-Z0-9_]+|[^\\w\\s]", str(text).lower())[:48]
+        result = set(cls._bucket(token) for token in tokens)
+        return result
+
+    def _forward(self, source):
+        x = self._features(source)
+        hidden = [
+            math.tanh(sum(self.w1[h][i] * x[i] for i in range(self.INPUT_SIZE)) + self.b1[h])
+            for h in range(self.HIDDEN_SIZE)
+        ]
+        outputs = []
+        for o in range(self.OUTPUT_SIZE):
+            z = sum(self.w2[o][h] * hidden[h] for h in range(self.HIDDEN_SIZE)) + self.b2[o]
+            z = max(-12.0, min(12.0, z))
+            outputs.append(1.0 / (1.0 + math.exp(-z)))
+        return x, hidden, outputs
+
+    def train_example(self, source, target):
+        x, hidden, outputs = self._forward(source)
+        target_ids = self._targets(target)
+        if not target_ids:
+            return False
+        desired = [1.0 if i in target_ids else 0.0 for i in range(self.OUTPUT_SIZE)]
+        output_delta = [outputs[i] - desired[i] for i in range(self.OUTPUT_SIZE)]
+        hidden_delta = [
+            (1.0 - hidden[h] * hidden[h]) *
+            sum(self.w2[o][h] * output_delta[o] for o in range(self.OUTPUT_SIZE))
+            for h in range(self.HIDDEN_SIZE)
+        ]
+        rate = self.learning_rate
+        for o in range(self.OUTPUT_SIZE):
+            delta = output_delta[o]
+            self.b2[o] -= rate * delta
+            row = self.w2[o]
+            for h in range(self.HIDDEN_SIZE):
+                row[h] -= rate * delta * hidden[h]
+        for h in range(self.HIDDEN_SIZE):
+            delta = hidden_delta[h]
+            self.b1[h] -= rate * delta
+            row = self.w1[h]
+            for i in range(self.INPUT_SIZE):
+                row[i] -= rate * delta * x[i]
+        self.steps += 1
+        return True
+
+    def predict_score(self, source, token):
+        if self.steps <= 0:
+            return 0.0
+        _, _, outputs = self._forward(source)
+        return outputs[self._bucket(token)]
+
+    def to_dict(self):
+        return {
+            "version": self.VERSION, "steps": self.steps,
+            "learning_rate": self.learning_rate,
+            "w1": self.w1, "b1": self.b1, "w2": self.w2, "b2": self.b2
+        }
+
+    def load_dict(self, data):
+        try:
+            if data.get("version") != self.VERSION:
+                return False
+            w1, b1 = data["w1"], data["b1"]
+            w2, b2 = data["w2"], data["b2"]
+            if (len(w1) != self.HIDDEN_SIZE or any(len(row) != self.INPUT_SIZE for row in w1)
+                    or len(b1) != self.HIDDEN_SIZE or len(w2) != self.OUTPUT_SIZE
+                    or any(len(row) != self.HIDDEN_SIZE for row in w2)
+                    or len(b2) != self.OUTPUT_SIZE):
+                return False
+            self.w1 = [[float(v) for v in row] for row in w1]
+            self.b1 = [float(v) for v in b1]
+            self.w2 = [[float(v) for v in row] for row in w2]
+            self.b2 = [float(v) for v in b2]
+            self.steps = max(0, int(data.get("steps", 0)))
+            self.learning_rate = max(0.001, min(0.1, float(data.get("learning_rate", 0.035))))
+            return True
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+
+
+class NeuralLearner:
+    """Two small online learners: local next-token patterns and question/answer context."""
+    VERSION = 1
+
+    def __init__(self):
+        self.language = TinyNeuralNetwork(seed=17)
+        self.context = TinyNeuralNetwork(seed=29)
+        self.batches = 0
+        self.turns = 0
+
+    def train_batch(self, turns):
+        language_examples = 0
+        for turn in turns:
+            question = str(turn.get("q", ""))[:1000]
+            answer = str(turn.get("a", ""))[:1000]
+            transcript = tokenize("user: " + question + " 079: " + answer)[:180]
+            if len(transcript) > 1:
+                stride = max(1, len(transcript) // 24)
+                selected = list(range(1, len(transcript), stride))[:24]
+                for index in selected:
+                    history = transcript[max(0, index - 4):index]
+                    if history:
+                        self.language.train_example(" ".join(history), transcript[index])
+                        language_examples += 1
+            if question and answer:
+                self.context.train_example(question, answer)
+        self.batches += 1
+        self.turns += len(turns)
+        return language_examples
+
+    def score(self, prompt, history, token):
+        if self.language.steps <= 0 and self.context.steps <= 0:
+            return 0.0
+        language_score = self.language.predict_score(" ".join(history[-4:]), token)
+        match = re.search(r"user:\\s*(.*?)\\n079:", prompt, re.S)
+        question = match.group(1) if match else prompt
+        context_score = self.context.predict_score(question, token)
+        active = []
+        if self.language.steps:
+            active.append(language_score)
+        if self.context.steps:
+            active.append(context_score)
+        return sum(active) / len(active) if active else 0.0
+
+    def to_dict(self):
+        return {
+            "version": self.VERSION, "batches": self.batches, "turns": self.turns,
+            "language": self.language.to_dict(), "context": self.context.to_dict()
+        }
+
+    def load_dict(self, data):
+        if not isinstance(data, dict) or data.get("version") != self.VERSION:
+            return False
+        if not self.language.load_dict(data.get("language", {})):
+            return False
+        if not self.context.load_dict(data.get("context", {})):
+            return False
+        self.batches = max(0, int(data.get("batches", 0)))
+        self.turns = max(0, int(data.get("turns", 0)))
+        return True
+
+
+def ensure_neural_files():
+    """Create every neural-learning file and directory from the main script."""
+    try:
+        os.makedirs(NEURAL_CHECKPOINT_DIR, exist_ok=True)
+        if not os.path.exists(NEURAL_MODEL_FILE):
+            starter = NeuralLearner()
+            with open(NEURAL_MODEL_FILE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(starter.to_dict(), f)
+            os.replace(NEURAL_MODEL_FILE + ".tmp", NEURAL_MODEL_FILE)
+        if not os.path.exists(NEURAL_MEMORY_FILE):
+            open(NEURAL_MEMORY_FILE, "a", encoding="utf-8").close()
+        if not os.path.exists(NEURAL_PENDING_FILE):
+            with open(NEURAL_PENDING_FILE, "w", encoding="utf-8") as f:
+                json.dump([], f)
+    except OSError as exc:
+        print(f"[WARN] Neural storage could not be initialized: {exc}")
+
+
+def save_neural_pending():
+    try:
+        temp = NEURAL_PENDING_FILE + ".tmp"
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump(NEURAL_PENDING, f, ensure_ascii=False)
+        os.replace(temp, NEURAL_PENDING_FILE)
+        return True
+    except OSError as exc:
+        print(f"[WARN] Could not save pending neural turns: {exc}")
+        return False
+
+
+def save_neural_state(checkpoint=False):
+    if NEURAL is None:
+        return False
+    try:
+        os.makedirs(NEURAL_CHECKPOINT_DIR, exist_ok=True)
+        if checkpoint and os.path.isfile(NEURAL_MODEL_FILE):
+            checkpoint_path = os.path.join(
+                NEURAL_CHECKPOINT_DIR, f"weights_batch_{NEURAL.batches:06d}.json"
+            )
+            shutil.copy2(NEURAL_MODEL_FILE, checkpoint_path)
+            checkpoints = sorted(
+                name for name in os.listdir(NEURAL_CHECKPOINT_DIR)
+                if name.startswith("weights_batch_") and name.endswith(".json")
+            )
+            for old_name in checkpoints[:-5]:
+                try:
+                    os.remove(os.path.join(NEURAL_CHECKPOINT_DIR, old_name))
+                except OSError:
+                    pass
+        temp = NEURAL_MODEL_FILE + ".tmp"
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump(NEURAL.to_dict(), f, separators=(",", ":"))
+        os.replace(temp, NEURAL_MODEL_FILE)
+        return True
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"[WARN] Neural weights were not saved: {exc}")
+        return False
+
+
+def load_neural_state():
+    global NEURAL, NEURAL_PENDING
+    ensure_neural_files()
+    NEURAL = NeuralLearner()
+    try:
+        with open(NEURAL_MODEL_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not NEURAL.load_dict(data):
+            print("[NEURAL] Existing weights were invalid; starting fresh.")
+            NEURAL = NeuralLearner()
+            save_neural_state()
+    except (OSError, ValueError, TypeError):
+        NEURAL = NeuralLearner()
+        save_neural_state()
+    try:
+        with open(NEURAL_PENDING_FILE, "r", encoding="utf-8") as f:
+            pending = json.load(f)
+        NEURAL_PENDING = [item for item in pending if isinstance(item, dict) and "q" in item and "a" in item][-NEURAL_BATCH_SIZE:]
+    except (OSError, ValueError, TypeError):
+        NEURAL_PENDING = []
+        save_neural_pending()
+    print(f"[NEURAL] Loaded | language steps={NEURAL.language.steps} | context steps={NEURAL.context.steps} | pending={len(NEURAL_PENDING)}/{NEURAL_BATCH_SIZE}")
+
+
+def flush_neural_batch():
+    if NEURAL is None or len(NEURAL_PENDING) < NEURAL_BATCH_SIZE:
+        return False
+    batch = list(NEURAL_PENDING[:NEURAL_BATCH_SIZE])
+    try:
+        language_examples = NEURAL.train_batch(batch)
+        next_batch = NEURAL.batches
+        if not save_neural_state(checkpoint=(next_batch % 5 == 0)):
+            return False
+        record = {"batch": next_batch, "turns": batch, "language_examples": language_examples,
+                  "trained_at": time.time()}
+        with open(NEURAL_MEMORY_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\\n")
+        del NEURAL_PENDING[:NEURAL_BATCH_SIZE]
+        save_neural_pending()
+        print(f"[NEURAL] Trained batch {next_batch}: {len(batch)} exchanges, {language_examples} language examples.")
+        return True
+    except (OSError, ValueError, TypeError) as exc:
+        print(f"[WARN] Neural batch was not completed: {exc}")
+        return False
+
+
+def record_neural_turn(question, answer):
+    if NEURAL is None:
+        return
+    NEURAL_PENDING.append({"q": str(question)[:1000], "a": str(answer)[:1000], "time": time.time()})
+    del NEURAL_PENDING[:-NEURAL_BATCH_SIZE]
+    if not save_neural_pending():
+        return
+    if len(NEURAL_PENDING) >= NEURAL_BATCH_SIZE:
+        flush_neural_batch()
+
+
+def neural_status():
+    if NEURAL is None:
+        return "Neural learning is unavailable."
+    return (
+        f"Neural learning: online\\n"
+        f"Language network: {NEURAL.language.steps} training examples\\n"
+        f"Context network: {NEURAL.context.steps} training examples\\n"
+        f"Completed batches: {NEURAL.batches}\\n"
+        f"Exchanges learned: {NEURAL.turns}\\n"
+        f"Pending exchanges: {len(NEURAL_PENDING)}/{NEURAL_BATCH_SIZE}\\n"
+        f"Storage: neural/neural_weights.json and neural/neural_memory.jsonl"
+    )
+
+
+
 class WordModel:
     """A word-token n-gram model. It learns word sequences, not character strings."""
     def __init__(self, order=ORDER):
@@ -2037,6 +2355,10 @@ class WordModel:
             # Temperature changes the relative preference for common continuations.
             temperature = max(0.15, float(temp))
             weights = [count ** (1.0 / temperature) for _, count in ranked]
+            if NEURAL is not None and (NEURAL.language.steps or NEURAL.context.steps):
+                for index, (candidate, _) in enumerate(ranked):
+                    learned_score = NEURAL.score(prompt, all_tokens, candidate)
+                    weights[index] *= 0.75 + 0.5 * learned_score
             next_token = random.choices([word for word, _ in ranked], weights=weights, k=1)[0]
             generated.append(next_token)
             all_tokens.append(next_token)
@@ -2351,6 +2673,7 @@ def remember_turn(message, anchor, reply):
     HISTORY.append({"q": message.strip()[:200], "anchor": anchor[:200], "a": reply[:200]})
     del HISTORY[:-MAX_HISTORY]
     save_history()
+    record_neural_turn(message, reply)
 
 
 INTENTS = [
@@ -3828,6 +4151,16 @@ def self_restore():
 def selftest():
     """Used by self_patch on the candidate copy. Touches no real data files."""
     try:
+        neural_probe = TinyNeuralNetwork(seed=7)
+        assert neural_probe.train_example("red apple", "fruit apple")
+        assert neural_probe.steps == 1 and 0.0 <= neural_probe.predict_score("red apple", "apple") <= 1.0
+        neural_state = neural_probe.to_dict()
+        neural_copy = TinyNeuralNetwork(seed=9)
+        assert neural_copy.load_dict(neural_state) and neural_copy.steps == 1
+        neural_learner = NeuralLearner()
+        assert neural_learner.train_batch([{"q": "What is a star?", "a": "A star is a hot ball of plasma."}]) > 0
+        assert neural_learner.language.steps > 0 and neural_learner.context.steps > 0
+
         sample = WordModel(3)
         sample.train(normalize_dialogue_corpus(STARTER_CORPUS))
         assert isinstance(sample.generate("user: Hello, 079.\n079:"), str)
@@ -4115,6 +4448,8 @@ def process_input(message):
                 return "".join(f.readlines()[-30:]) or "The action log is empty."
         except OSError:
             return "The action log is empty."
+    if command == "neural":
+        return neural_status()
     if command == "history":
         if not HISTORY:
             return "I have no recent conversation saved."
@@ -4259,6 +4594,7 @@ def process_input(message):
                 "Vocabulary: vocab, vocab paste, vocab wiki TOPIC, vocab fetch HTTPS_URL (trusted plain text, 10 MB max), edit vocab (conversation words only).\n"
                 "Coding learning: python_syntax.txt is generated from copied-source review and official Python reference notes.\n"
                 "Reasoning: reasoning_core.py is auto-generated; reasoning_memory.json stores vocabulary associations and successful experiences.\n"
+                "Neural learning: /neural shows status; language and context networks train automatically every five remembered exchanges.\n"
                 "Starter coding: ask me to write a Python script that prints text, prints a number range, or calculates an expression; generated code is syntax-checked in lab/.\n"
                 "[079-thought] displays task-classification and procedure-selection diagnostics.\n"
                 "Objectives: goals, goal next, goal done ID, goal add TITLE, task DESCRIPTION.\n"
@@ -4336,6 +4672,8 @@ def main():
     ORDER, GEN_TEMP, TOP_K = config["order"], config["temperature"], config["top_k"]
     AUTO_MODE = config["auto_mode"]
     load_history()
+    ensure_neural_files()
+    load_neural_state()
     ensure_vocab_files()
     ensure_source_file()
     if ensure_reasoner():
