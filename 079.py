@@ -4545,6 +4545,177 @@ def selftest():
     return 0
 
 
+
+PYTHON_CORPUS_DIR = os.path.join(BASE_DIR, "python_corpus")
+PYTHON_CORPUS_INDEX = os.path.join(PYTHON_CORPUS_DIR, "index.jsonl")
+PYVOC_MAX_BYTES = 1_000_000
+
+class _PyvocHTMLParser(HTMLParser):
+    """Extract readable page text and code blocks without executing page content."""
+    def __init__(self):
+        super().__init__()
+        self.in_pre = 0
+        self.code_blocks = []
+        self.page_text = []
+        self.current = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "pre":
+            self.in_pre += 1
+            if self.in_pre == 1:
+                self.current = []
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "pre" and self.in_pre:
+            self.in_pre -= 1
+            if self.in_pre == 0 and self.current:
+                self.code_blocks.append("".join(self.current).strip())
+                self.current = []
+
+    def handle_data(self, data):
+        if self.in_pre:
+            self.current.append(data)
+        if data.strip():
+            self.page_text.append(data.strip())
+
+
+def _pyvoc_slug(value):
+    value = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(value).strip().lower()).strip("_")
+    return (value[:48] or "untitled")
+
+
+def _pyvoc_save(content, label, source, kind):
+    os.makedirs(PYTHON_CORPUS_DIR, exist_ok=True)
+    stamp = str(int(time.time() * 1000))
+    slug = _pyvoc_slug(label)
+    extension = ".py" if kind == "python" else ".txt"
+    filename = f"{stamp}_{slug}{extension}"
+    path = os.path.join(PYTHON_CORPUS_DIR, filename)
+    text = str(content).strip()
+    if not text:
+        raise ValueError("No content was provided.")
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(text + "\n")
+    syntax_status = "not_checked"
+    if kind == "python":
+        try:
+            ast.parse(text, filename=filename)
+            syntax_status = "valid"
+        except SyntaxError as exc:
+            syntax_status = f"syntax_error:{exc.lineno or 0}"
+    record = {
+        "file": filename,
+        "label": str(label)[:120],
+        "source": str(source)[:500],
+        "kind": kind,
+        "syntax": syntax_status,
+        "executed": False,
+        "timestamp": int(time.time())
+    }
+    with open(PYTHON_CORPUS_INDEX, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return filename, syntax_status, len(text)
+
+
+def pyvoc_command(argument):
+    """Manage Python examples and documentation; corpus entries are never executed."""
+    arg = argument.strip()
+    low = arg.lower()
+    if not arg or low == "help":
+        return ("Python corpus commands:\n"
+                "/pyvoc paste [LABEL] — paste Python code; finish with END on its own line.\n"
+                "/pyvoc fetch HTTPS_URL — save code examples from a documentation page.\n"
+                "/pyvoc list — show recent corpus entries.\n"
+                "Fetched and pasted material is stored separately from conversation vocabulary. "
+                "Code is AST-checked only; it is never executed.")
+    if low == "list":
+        try:
+            with open(PYTHON_CORPUS_INDEX, "r", encoding="utf-8") as f:
+                rows = f.readlines()[-20:]
+        except OSError:
+            rows = []
+        if not rows:
+            return "The Python corpus is empty."
+        output = []
+        for row in rows:
+            try:
+                item = json.loads(row)
+                output.append(f"{item.get('file')} | {item.get('kind')} | {item.get('syntax')} | {item.get('label')}")
+            except ValueError:
+                continue
+        return "\n".join(output) if output else "The Python corpus index has no readable entries."
+    if low == "paste" or low.startswith("paste "):
+        label = arg[5:].strip() if len(arg) > 5 else "pasted_example"
+        print("Paste Python code now. Type END on its own line when finished.")
+        lines = []
+        while True:
+            try:
+                line = input()
+            except (EOFError, KeyboardInterrupt):
+                break
+            if line.strip() == "END":
+                break
+            lines.append(line)
+        content = "\n".join(lines).strip()
+        if not content:
+            return "Nothing was pasted; the corpus was not changed."
+        try:
+            filename, syntax_status, char_count = _pyvoc_save(
+                content, label, "user_paste", "python"
+            )
+        except (OSError, ValueError) as exc:
+            return f"Could not save Python example: {type(exc).__name__}: {exc}"
+        return (f"Saved {filename} ({char_count:,} characters). "
+                f"AST syntax status: {syntax_status}. It was not executed.")
+    if low.startswith("fetch "):
+        url = arg[6:].strip()
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            return "Use an HTTPS documentation URL: /pyvoc fetch https://..."
+        if parsed.hostname.lower() in {"localhost"} or parsed.hostname.lower().endswith(".local"):
+            return "Local and .local addresses are not accepted."
+        try:
+            try:
+                address = ipaddress.ip_address(parsed.hostname)
+                if not address.is_global:
+                    return "Private or non-public IP addresses are not accepted."
+            except ValueError:
+                pass
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "SCP-079-Python-Corpus/1.0"}
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                final_url = response.geturl()
+                if urllib.parse.urlparse(final_url).scheme.lower() != "https":
+                    return "The page redirected away from HTTPS; nothing was saved."
+                raw = response.read(PYVOC_MAX_BYTES + 1)
+                content_type = response.headers.get("Content-Type", "").lower()
+            if len(raw) > PYVOC_MAX_BYTES:
+                return "Page exceeds the 1 MB limit; nothing was saved."
+            decoded = raw.decode("utf-8", errors="replace")
+            if "html" in content_type or re.search(r"<(?:html|pre|body)\b", decoded[:4000], re.I):
+                parser = _PyvocHTMLParser()
+                parser.feed(decoded)
+                code = "\n\n".join(block for block in parser.code_blocks if block.strip())
+                if code:
+                    content, kind = code, "python"
+                    label = parsed.hostname + "_examples"
+                else:
+                    content, kind = "\n".join(parser.page_text), "documentation"
+                    label = parsed.hostname + "_documentation"
+            else:
+                content, kind = decoded, "python"
+                label = parsed.hostname + "_source"
+            filename, syntax_status, char_count = _pyvoc_save(
+                content, label, final_url, kind
+            )
+            return (f"Fetched and saved {filename} ({char_count:,} characters). "
+                    f"Type: {kind}; syntax status: {syntax_status}. "
+                    "The downloaded content was not executed.")
+        except Exception as exc:
+            return f"Python corpus fetch failed: {type(exc).__name__}: {exc}"
+    return "Use /pyvoc paste [LABEL], /pyvoc fetch HTTPS_URL, /pyvoc list, or /pyvoc help."
+
 def process_input(message):
     global model, last_human_message, last_079_reply, AUTO_MODE, AUTO_EDIT, DIRECT_MODE
     raw_message = message.strip()
@@ -4722,6 +4893,8 @@ def process_input(message):
             return "\n".join(lines) + f"\nLearned {total} new sentences."
         status, learned = learn_from_search(query)
         return f"{status}\nLearned {learned} new sentences."
+    if command == "pyvoc" or command.startswith("pyvoc "):
+        return pyvoc_command(message.strip()[5:].strip())
     if command == "vocab" or command.startswith("vocab "):
         arg = message.strip()[5:].strip()
         low = arg.lower()
