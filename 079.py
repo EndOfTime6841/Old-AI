@@ -2013,7 +2013,7 @@ class TinyNeuralNetwork:
 
     @classmethod
     def _features(cls, text):
-        tokens = re.findall(r"[a-zA-Z0-9_]+|[^\\w\\s]", str(text).lower())[:160]
+        tokens = re.findall(r"[a-zA-Z0-9_]+|[^\w\s]", str(text).lower())[:160]
         vector = [0.0] * cls.INPUT_SIZE
         for token in tokens:
             vector[cls._bucket(token)] += 1.0
@@ -2022,7 +2022,7 @@ class TinyNeuralNetwork:
 
     @classmethod
     def _targets(cls, text):
-        tokens = re.findall(r"[a-zA-Z0-9_]+|[^\\w\\s]", str(text).lower())[:48]
+        tokens = re.findall(r"[a-zA-Z0-9_]+|[^\w\s]", str(text).lower())[:48]
         result = set(cls._bucket(token) for token in tokens)
         return result
 
@@ -2136,7 +2136,7 @@ class NeuralLearner:
         if self.language.steps <= 0 and self.context.steps <= 0:
             return 0.0
         language_score = self.language.predict_score(" ".join(history[-4:]), token)
-        match = re.search(r"user:\\s*(.*?)\\n079:", prompt, re.S)
+        match = re.search(r"user:\s*(.*?)\n079:", prompt, re.S)
         question = match.group(1) if match else prompt
         context_score = self.context.predict_score(question, token)
         active = []
@@ -2259,7 +2259,7 @@ def flush_neural_batch():
         record = {"batch": next_batch, "turns": batch, "language_examples": language_examples,
                   "trained_at": time.time()}
         with open(NEURAL_MEMORY_FILE, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
         del NEURAL_PENDING[:NEURAL_BATCH_SIZE]
         save_neural_pending()
         print(f"[NEURAL] Trained batch {next_batch}: {len(batch)} exchanges, {language_examples} language examples.")
@@ -2284,12 +2284,12 @@ def neural_status():
     if NEURAL is None:
         return "Neural learning is unavailable."
     return (
-        f"Neural learning: online\\n"
-        f"Language network: {NEURAL.language.steps} training examples\\n"
-        f"Context network: {NEURAL.context.steps} training examples\\n"
-        f"Completed batches: {NEURAL.batches}\\n"
-        f"Exchanges learned: {NEURAL.turns}\\n"
-        f"Pending exchanges: {len(NEURAL_PENDING)}/{NEURAL_BATCH_SIZE}\\n"
+        f"Neural learning: online\n"
+        f"Language network: {NEURAL.language.steps} training examples\n"
+        f"Context network: {NEURAL.context.steps} training examples\n"
+        f"Completed batches: {NEURAL.batches}\n"
+        f"Exchanges learned: {NEURAL.turns}\n"
+        f"Pending exchanges: {len(NEURAL_PENDING)}/{NEURAL_BATCH_SIZE}\n"
         f"Storage: neural/neural_weights.json and neural/neural_memory.jsonl"
     )
 
