@@ -310,14 +310,7 @@ def infer_from_knowledge(question, items, max_facts=250):
         if (left, right) in edges:
             return "Yes. Based on the stored facts, " + left + " is " + relation + " " + right + "."
         if (right, left) in edges:
-            opposite = next((pair for pair in {
-                ("taller than", "shorter than"), ("larger than", "smaller than"),
-                ("older than", "younger than"), ("faster than", "slower than"),
-                ("heavier than", "lighter than"), ("stronger than", "weaker than"),
-                ("higher than", "lower than")
-            } if pair[0] == relation), None)
-            if opposite:
-                return "No. The stored facts instead establish that " + right + " is " + relation + " " + left + "."
+            return "No. The stored facts instead establish that " + right + " is " + relation + " " + left + "."
         return None
     winner_question = re.match(r"^(?:who|which)\s+is\s+(tallest|shortest|largest|smallest|oldest|youngest|fastest|slowest|heaviest|lightest|strongest|weakest|highest|lowest)$", q)
     if winner_question:
