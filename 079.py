@@ -278,11 +278,11 @@ def infer_from_knowledge(question, items, max_facts=250):
     for item in items[:max_facts]:
         sentence = str(item.get("s", "")).strip().rstrip(".!?")
         for relation in relation_words:
-            match = re.match(r"^(.{1,60}?)\\s+(?:is|are|was|were)\\s+" +
-                             re.escape(relation) + r"\\s+(.{1,60})$", sentence, re.I)
+            match = re.match(r"^(.{1,60}?)\s+(?:is|are|was|were)\s+" +
+                             re.escape(relation) + r"\s+(.{1,60})$", sentence, re.I)
             if match:
-                left = re.sub(r"^(?:the|a|an)\\s+", "", match.group(1).strip(), flags=re.I).lower()
-                right = re.sub(r"^(?:the|a|an)\\s+", "", match.group(2).strip(), flags=re.I).lower()
+                left = re.sub(r"^(?:the|a|an)\s+", "", match.group(1).strip(), flags=re.I).lower()
+                right = re.sub(r"^(?:the|a|an)\s+", "", match.group(2).strip(), flags=re.I).lower()
                 if left and right and left != right and len(left.split()) <= 5 and len(right.split()) <= 5:
                     facts.append((relation, left, right))
                 break
@@ -291,7 +291,7 @@ def infer_from_knowledge(question, items, max_facts=250):
     asked = None
     q = question.strip().lower().rstrip("?.!")
     for relation in relation_words:
-        pattern = r"^(?:is|was)\\s+(.+?)\\s+" + re.escape(relation) + r"\\s+(.+)$"
+        pattern = r"^(?:is|was)\s+(.+?)\s+" + re.escape(relation) + r"\s+(.+)$"
         match = re.match(pattern, q)
         if match:
             asked = (relation, match.group(1).strip(), match.group(2).strip())
@@ -319,7 +319,7 @@ def infer_from_knowledge(question, items, max_facts=250):
             if opposite:
                 return "No. The stored facts instead establish that " + right + " is " + opposite[1] + " " + left + "."
         return None
-    winner_question = re.match(r"^(?:who|which)\\s+is\\s+(tallest|shortest|largest|smallest|oldest|youngest|fastest|slowest|heaviest|lightest|strongest|weakest|highest|lowest)$", q)
+    winner_question = re.match(r"^(?:who|which)\s+is\s+(tallest|shortest|largest|smallest|oldest|youngest|fastest|slowest|heaviest|lightest|strongest|weakest|highest|lowest)$", q)
     if winner_question:
         adjective = winner_question.group(1)
         relation = {
