@@ -317,7 +317,7 @@ def infer_from_knowledge(question, items, max_facts=250):
                 ("higher than", "lower than")
             } if pair[0] == relation), None)
             if opposite:
-                return "No. The stored facts instead establish that " + right + " is " + opposite[1] + " " + left + "."
+                return "No. The stored facts instead establish that " + right + " is " + relation + " " + left + "."
         return None
     winner_question = re.match(r"^(?:who|which)\s+is\s+(tallest|shortest|largest|smallest|oldest|youngest|fastest|slowest|heaviest|lightest|strongest|weakest|highest|lowest)$", q)
     if winner_question:
