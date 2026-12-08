@@ -2227,21 +2227,21 @@ class NeuralLearner:
     @staticmethod
     def intent_label(question):
         text = str(question).strip().lower()
-        if re.search(r"\\b(?:can|could|would) you help me|\\bi need help|\\bcan i ask you something", text):
+        if re.search(r"\b(?:can|could|would) you help me|\bi need help|\bcan i ask you something", text):
             return "request_help"
-        if re.search(r"\\b(?:write|create|make)\\b.*\\b(?:python|script|program|code)\\b", text):
+        if re.search(r"\b(?:write|create|make)\b.*\b(?:python|script|program|code)\b", text):
             return "request_code"
-        if re.search(r"\\b(?:calculate|compute|solve)\\b|^[\\d\\s()+*/%.-]+$", text):
+        if re.search(r"\b(?:calculate|compute|solve)\b|^[\d\s()+*/%.-]+$", text):
             return "calculate"
-        if re.search(r"\\b(?:what does|how do i use|explain)\\b.*\\b(?:ls|pwd|cat|mkdir|cd|grep|find|chmod|python3|npm|node)\\b", text):
+        if re.search(r"\b(?:what does|how do i use|explain)\b.*\b(?:ls|pwd|cat|mkdir|cd|grep|find|chmod|python3|npm|node)\b", text):
             return "command_info"
-        if re.search(r"\\b(?:correct|that is wrong|you are wrong|not what i meant)\\b", text):
+        if re.search(r"\b(?:correct|that is wrong|you are wrong|not what i meant)\b", text):
             return "correction"
-        if re.search(r"\\b(?:thanks|thank you|goodbye|bye|see you)\\b", text):
+        if re.search(r"\b(?:thanks|thank you|goodbye|bye|see you)\b", text):
             return "feedback"
-        if re.match(r"^(?:i like|i love|i enjoy|i prefer|i am|i'm|i built|i made|i have)\\b", text):
+        if re.match(r"^(?:i like|i love|i enjoy|i prefer|i am|i'm|i built|i made|i have)\b", text):
             return "personal_statement"
-        if text.endswith("?") or re.match(r"^(?:what|who|where|when|why|how|is|are|does|do|can|could)\\b", text):
+        if text.endswith("?") or re.match(r"^(?:what|who|where|when|why|how|is|are|does|do|can|could)\b", text):
             return "question"
         if re.fullmatch(r"(?:hi|hello|hey|howdy|what's up|how are you)[.!? ]*", text):
             return "conversation"
