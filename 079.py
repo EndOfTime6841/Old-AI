@@ -373,9 +373,16 @@ def classify(message, memory_path):
     ):
         thoughts.append("Intent classification: technical command explanation, not a request to execute it.")
         return {"intent": "terminal_info", "thoughts": thoughts, "related": related}
-    if re.search(r"\b(what is|calculate|compute|solve)\b|^[\d\s()+*/%.-]+$", low):
-        thoughts.append("Possible arithmetic task detected.")
+    # "What is X?" is normally a knowledge question, not arithmetic.
+    # Only explicit calculation language or a standalone expression selects
+    # the calculator. Broad question words must not hijack factual questions.
+    if re.search(r"\b(?:calculate|compute|solve)\b", low) or re.fullmatch(r"[\d\s()+*/%.-]+", low):
+        thoughts.append("Intent classification: arithmetic / calculation request.")
         return {"intent": "calculate", "thoughts": thoughts, "related": related}
+    if re.match(r"^(?:what is|what are|who is|who are|where is|where are|when did|when was|why is|why are|how does|how do|how is|define)\b", low):
+        thoughts.append("Intent classification: factual / explanatory question.")
+        thoughts.append("The arithmetic procedure is not applicable; checking knowledge sources instead.")
+        return {"intent": "knowledge_question", "thoughts": thoughts, "related": related}
     if re.search(r"\b(write|create|make)\b.*\b(python|script|program|code)\b", low):
         thoughts.append("Possible Python code-generation task detected.")
         return {"intent": "write_python", "thoughts": thoughts, "related": related}
