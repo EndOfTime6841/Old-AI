@@ -341,6 +341,10 @@ def classify(message, memory_path):
     related = related_words(text, memory_path)
     thoughts = ["Input received.", "Extracting task words and checking learned associations."]
     # Social messages must be identified before technical/command-related patterns.
+    if re.fullmatch(r"(?:can|could|would) you help me(?: with (?:something|this|that|a question))?|i need help(?: with .+)?|can i ask you something|do you have a moment", low.rstrip(".!? ")): 
+        thoughts.append("Intent classification: request for assistance / conversational handoff.")
+        thoughts.append("The user is opening a request, not asking for an unrelated fact.")
+        return {"intent": "conversation", "thoughts": thoughts, "related": related}
     if re.fullmatch(r"(?:hi|hello|hey|howdy)(?:[ ,]+(?:there|079|everyone))?[.!?]*", low):
         thoughts.append("Intent classification: greeting / ordinary conversation.")
         thoughts.append("Selecting the conversation-only response path; command knowledge is not relevant.")
@@ -479,6 +483,27 @@ user: See you later.
 
 user: Do you want to hear something?
 079: Yes. Go ahead.
+
+user: Can you help me with something?
+079: Certainly. What do you need help with?
+
+user: Could you help me?
+079: Yes. Describe what you need, and I will try to help.
+
+user: I need some help.
+079: What do you need help with?
+
+user: Can I ask you something?
+079: Go ahead. What would you like to ask?
+
+user: I have a question.
+079: What is your question?
+
+user: Can you explain that again?
+079: Certainly. Which part should I explain again?
+
+user: That did not answer my question.
+079: You are right to point that out. What part did I miss?
 
 user: I had a strange day.
 079: What made it strange?
@@ -801,7 +826,17 @@ def reasoning_plan(message):
     if REASONER is None:
         return {"intent": "unknown", "thoughts": ["Reasoning core is unavailable."], "related": []}
     try:
-        return REASONER.classify(message, REASONING_MEMORY_FILE)
+        plan = REASONER.classify(message, REASONING_MEMORY_FILE)
+        # Rules take priority. The neural intent head only assists when rules
+        # cannot classify the message, and must clear a confidence threshold.
+        if plan.get("intent") == "unknown" and NEURAL is not None:
+            label, confidence = NEURAL.predict_intent(message)
+            if label and confidence >= 0.72:
+                plan["intent"] = "conversation" if label in ("request_help", "question", "personal_statement", "feedback", "correction") else label
+                plan.setdefault("thoughts", []).append(
+                    "Neural intent estimate accepted (" + label + ", confidence " + format(confidence, ".2f") + ")."
+                )
+        return plan
     except Exception as exc:
         return {"intent": "unknown", "thoughts": [f"Reasoning failed: {type(exc).__name__}: {exc}"], "related": []}
 
@@ -2181,12 +2216,41 @@ class TinyNeuralNetwork:
 
 
 class NeuralLearner:
-    """Two small online learners: local next-token patterns and question/answer context."""
-    VERSION = 1
+    """Compact language, response-context, and intent learners."""
+    VERSION = 2
+    INTENT_LABELS = (
+        "conversation", "request_help", "question", "request_code",
+        "calculate", "command_info", "personal_statement", "correction",
+        "feedback", "unknown"
+    )
+
+    @staticmethod
+    def intent_label(question):
+        text = str(question).strip().lower()
+        if re.search(r"\\b(?:can|could|would) you help me|\\bi need help|\\bcan i ask you something", text):
+            return "request_help"
+        if re.search(r"\\b(?:write|create|make)\\b.*\\b(?:python|script|program|code)\\b", text):
+            return "request_code"
+        if re.search(r"\\b(?:calculate|compute|solve)\\b|^[\\d\\s()+*/%.-]+$", text):
+            return "calculate"
+        if re.search(r"\\b(?:what does|how do i use|explain)\\b.*\\b(?:ls|pwd|cat|mkdir|cd|grep|find|chmod|python3|npm|node)\\b", text):
+            return "command_info"
+        if re.search(r"\\b(?:correct|that is wrong|you are wrong|not what i meant)\\b", text):
+            return "correction"
+        if re.search(r"\\b(?:thanks|thank you|goodbye|bye|see you)\\b", text):
+            return "feedback"
+        if re.match(r"^(?:i like|i love|i enjoy|i prefer|i am|i'm|i built|i made|i have)\\b", text):
+            return "personal_statement"
+        if text.endswith("?") or re.match(r"^(?:what|who|where|when|why|how|is|are|does|do|can|could)\\b", text):
+            return "question"
+        if re.fullmatch(r"(?:hi|hello|hey|howdy|what's up|how are you)[.!? ]*", text):
+            return "conversation"
+        return "unknown"
 
     def __init__(self):
         self.language = TinyNeuralNetwork(seed=17)
         self.context = TinyNeuralNetwork(seed=29)
+        self.intent = TinyNeuralNetwork(seed=43)
         self.batches = 0
         self.turns = 0
 
@@ -2206,6 +2270,9 @@ class NeuralLearner:
                         language_examples += 1
             if question and answer:
                 self.context.train_example(question, answer)
+                label = self.intent_label(question)
+                if label != "unknown":
+                    self.intent.train_example(question, label)
         self.batches += 1
         self.turns += len(turns)
         return language_examples
@@ -2224,18 +2291,36 @@ class NeuralLearner:
             active.append(context_score)
         return sum(active) / len(active) if active else 0.0
 
+    def predict_intent(self, question):
+        if self.intent.steps <= 0:
+            return None, 0.0
+        ranked = sorted(
+            ((label, self.intent.predict_score(question, label)) for label in self.INTENT_LABELS
+             if label != "unknown"),
+            key=lambda item: item[1], reverse=True
+        )
+        if not ranked:
+            return None, 0.0
+        best = ranked[0]
+        margin = best[1] - (ranked[1][1] if len(ranked) > 1 else 0.0)
+        return best[0], max(0.0, min(1.0, best[1] * min(1.0, margin * 4.0)))
+
     def to_dict(self):
         return {
             "version": self.VERSION, "batches": self.batches, "turns": self.turns,
-            "language": self.language.to_dict(), "context": self.context.to_dict()
+            "language": self.language.to_dict(), "context": self.context.to_dict(),
+            "intent": self.intent.to_dict()
         }
 
     def load_dict(self, data):
-        if not isinstance(data, dict) or data.get("version") != self.VERSION:
+        if not isinstance(data, dict) or data.get("version") not in (1, self.VERSION):
             return False
         if not self.language.load_dict(data.get("language", {})):
             return False
         if not self.context.load_dict(data.get("context", {})):
+            return False
+        # Version 1 checkpoints remain usable; the new intent head starts fresh.
+        if data.get("version") == self.VERSION and not self.intent.load_dict(data.get("intent", {})):
             return False
         self.batches = max(0, int(data.get("batches", 0)))
         self.turns = max(0, int(data.get("turns", 0)))
@@ -4469,6 +4554,9 @@ def selftest():
         neural_learner = NeuralLearner()
         assert neural_learner.train_batch([{"q": "What is a star?", "a": "A star is a hot ball of plasma."}]) > 0
         assert neural_learner.language.steps > 0 and neural_learner.context.steps > 0
+        assert neural_learner.intent.steps > 0
+        assert neural_learner.intent_label("Can you help me with something?") == "request_help"
+        assert neural_learner.predict_intent("Can you help me with something?")[0] in neural_learner.INTENT_LABELS
         assert REASONER.infer_from_knowledge(
             "Is A taller than C?",
             [{"s":"A is taller than B."},{"s":"B is taller than C."}]
@@ -4477,6 +4565,9 @@ def selftest():
             "Who is tallest?",
             [{"s":"A is taller than B."},{"s":"B is taller than C."}]
         ) == "Based on the stored facts, a is the tallest."
+        assert REASONER.classify(
+            "Can you help me with something?", os.path.join(LAB_DIR, "selftest_reasoning_memory.json")
+        )["intent"] == "conversation"
 
         sample = WordModel(3)
         sample.train(normalize_dialogue_corpus(STARTER_CORPUS))
