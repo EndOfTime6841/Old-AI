@@ -265,6 +265,83 @@ def generate_python(message):
         return "answer = " + expression + "\nprint(answer)\n"
     return None
 
+
+def infer_from_knowledge(question, items, max_facts=250):
+    """Tiny symbolic transitive-relation reasoner; only derives what stored facts entail."""
+    relation_words = (
+        "taller than", "shorter than", "larger than", "smaller than",
+        "older than", "younger than", "faster than", "slower than",
+        "heavier than", "lighter than", "stronger than", "weaker than",
+        "higher than", "lower than"
+    )
+    facts = []
+    for item in items[:max_facts]:
+        sentence = str(item.get("s", "")).strip().rstrip(".!?")
+        for relation in relation_words:
+            match = re.match(r"^(.{1,60}?)\\s+(?:is|are|was|were)\\s+" +
+                             re.escape(relation) + r"\\s+(.{1,60})$", sentence, re.I)
+            if match:
+                left = re.sub(r"^(?:the|a|an)\\s+", "", match.group(1).strip(), flags=re.I).lower()
+                right = re.sub(r"^(?:the|a|an)\\s+", "", match.group(2).strip(), flags=re.I).lower()
+                if left and right and left != right and len(left.split()) <= 5 and len(right.split()) <= 5:
+                    facts.append((relation, left, right))
+                break
+    if not facts:
+        return None
+    asked = None
+    q = question.strip().lower().rstrip("?.!")
+    for relation in relation_words:
+        pattern = r"^(?:is|was)\\s+(.+?)\\s+" + re.escape(relation) + r"\\s+(.+)$"
+        match = re.match(pattern, q)
+        if match:
+            asked = (relation, match.group(1).strip(), match.group(2).strip())
+            break
+    if asked:
+        relation, left, right = asked
+        edges = {(a, b) for rel, a, b in facts if rel == relation}
+        changed = True
+        while changed and len(edges) < 1000:
+            changed = False
+            additions = {(a, d) for a, b in edges for c, d in edges if b == c and a != d}
+            new_edges = additions - edges
+            if new_edges:
+                edges.update(new_edges)
+                changed = True
+        if (left, right) in edges:
+            return "Yes. Based on the stored facts, " + left + " is " + relation + " " + right + "."
+        if (right, left) in edges:
+            opposite = next((pair for pair in {
+                ("taller than", "shorter than"), ("larger than", "smaller than"),
+                ("older than", "younger than"), ("faster than", "slower than"),
+                ("heavier than", "lighter than"), ("stronger than", "weaker than"),
+                ("higher than", "lower than")
+            } if pair[0] == relation), None)
+            if opposite:
+                return "No. The stored facts instead establish that " + right + " is " + opposite[1] + " " + left + "."
+        return None
+    winner_question = re.match(r"^(?:who|which)\\s+is\\s+(tallest|shortest|largest|smallest|oldest|youngest|fastest|slowest|heaviest|lightest|strongest|weakest|highest|lowest)$", q)
+    if winner_question:
+        adjective = winner_question.group(1)
+        relation = {
+            "tallest":"taller than", "shortest":"shorter than", "largest":"larger than",
+            "smallest":"smaller than", "oldest":"older than", "youngest":"younger than",
+            "fastest":"faster than", "slowest":"slower than", "heaviest":"heavier than",
+            "lightest":"lighter than", "strongest":"stronger than", "weakest":"weaker than",
+            "highest":"higher than", "lowest":"lower than"
+        }[adjective]
+        edges = {(a, b) for rel, a, b in facts if rel == relation}
+        changed = True
+        while changed and len(edges) < 1000:
+            additions = {(a, d) for a, b in edges for c, d in edges if b == c and a != d} - edges
+            changed = bool(additions)
+            edges.update(additions)
+        entities = {x for edge in edges for x in edge}
+        winners = [x for x in entities if all(x == y or (x, y) in edges for y in entities)]
+        if len(winners) == 1:
+            return "Based on the stored facts, " + winners[0] + " is the " + adjective + "."
+    return None
+
+
 def classify(message, memory_path):
     text = message.strip()
     low = text.lower()
@@ -4399,6 +4476,14 @@ def selftest():
         neural_learner = NeuralLearner()
         assert neural_learner.train_batch([{"q": "What is a star?", "a": "A star is a hot ball of plasma."}]) > 0
         assert neural_learner.language.steps > 0 and neural_learner.context.steps > 0
+        assert REASONER.infer_from_knowledge(
+            "Is A taller than C?",
+            [{"s":"A is taller than B."},{"s":"B is taller than C."}]
+        ) == "Yes. Based on the stored facts, a is taller than c."
+        assert REASONER.infer_from_knowledge(
+            "Who is tallest?",
+            [{"s":"A is taller than B."},{"s":"B is taller than C."}]
+        ) == "Based on the stored facts, a is the tallest."
 
         sample = WordModel(3)
         sample.train(normalize_dialogue_corpus(STARTER_CORPUS))
@@ -5048,6 +5133,14 @@ def process_input(message):
     query, anchor, focus = contextual_query(message)
     kind = "corpus"
     reply = retrieve_answer(message)
+    if reply is None and REASONER is not None:
+        try:
+            reply = REASONER.infer_from_knowledge(query, load_knowledge())
+            if reply:
+                kind = "reasoning"
+                thought("Derived a conclusion by chaining stored relational facts.")
+        except Exception as exc:
+            thought("Symbolic inference skipped: " + type(exc).__name__)
     if reply is None:
         kind = "knowledge"
         reply = knowledge_answer(query, focus=focus)
