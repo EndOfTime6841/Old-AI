@@ -5,6 +5,7 @@ from .vocabboot import DATA, VOCAB, bootstrap
 from .network import _read, _atomic_json
 from .learning import learn_wikipedia
 from .network import AssociativeNetwork, tokenize
+NEURAL_MODEL=DATA/"neural"/"branches.json"
 ARCHIVE=DATA/"archive"/"nodes.jsonl"
 QUEUE=DATA/"curiosity.json"
 def _load_queue(): return _read(QUEUE,{"pending":[],"researched":[]})
@@ -63,6 +64,20 @@ def maintain(auto=False,max_research=1,decay=0.995,prune_after_days=30):
  return stats
 def curiosity_status():
  q=_load_queue(); return {"pending":len(q["pending"]),"researched":len(q["researched"]),"next":q["pending"][:10]}
+def compact_neural(max_links=64):
+ if not NEURAL_MODEL.exists(): return {"removed_links":0,"backup":None}
+ model=_read(NEURAL_MODEL,{"branches":{}}); removed=0
+ backup=NEURAL_MODEL.with_suffix(".json.evolve-backup")
+ if not backup.exists():
+  backup.write_text(NEURAL_MODEL.read_text(encoding="utf-8"),encoding="utf-8")
+ for branch in model.get("branches",{}).values():
+  pairs=branch.get("pairs",{})
+  for word,links in list(pairs.items()):
+   ranked=sorted(links.items(),key=lambda item:int(item[1]),reverse=True)
+   keep=dict(ranked[:max_links]); removed+=max(0,len(links)-len(keep))
+   pairs[word]=keep
+ _atomic_json(NEURAL_MODEL,model)
+ return {"removed_links":removed,"backup":str(backup)}
 def _metrics():
  nodes=edges=used=0
  for path in _files():
@@ -83,9 +98,11 @@ def _activation_benchmark():
  AssociativeNetwork().activate(seeds[:20],"vocabulary_conversations",max_nodes=40,max_depth=2)
  return round((time.perf_counter()-start)*1000,3)
 def evolve(passes=1):
- passes=max(1,min(100,int(passes))); before=_metrics(); before_ms=_activation_benchmark(); results=[]
+ passes=max(1,min(100,int(passes))); before=_metrics(); before_ms=_activation_benchmark()
+ compacted=compact_neural()
+ results=[]
  for _ in range(passes): results.append(maintain(auto=False,max_research=0))
  after=_metrics(); after_ms=_activation_benchmark()
  return {"passes":passes,"before":before,"after":after,"activation_ms_before":before_ms,
-         "activation_ms_after":after_ms,"maintenance":results,
+         "activation_ms_after":after_ms,"neural_compaction":compacted,"maintenance":results,
          "note":"Evolution measures retrieval speed and knowledge density while compacting stale graph data. It does not rewrite executable code or blindly alter neural weights."}
