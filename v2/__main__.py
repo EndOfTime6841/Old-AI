@@ -18,6 +18,7 @@ def main():
     add.add_argument("file", nargs="?")
     add.add_argument("--branch", default="vocabulary_conversations")
     add.add_argument("--intent", help="existing 079 classifier intent")
+    add.add_argument("--topic", help="topic path from existing 079 topic reasoning, e.g. science/biology")
     add.add_argument("--paste", action="store_true", help="paste text and finish with END")
     connect = sub.add_parser("connect", help="discover cross-branch connections")
     connect.add_argument("--cross-branch", action="store_true")
@@ -25,6 +26,7 @@ def main():
     activate.add_argument("text")
     activate.add_argument("--branch", default="vocabulary_conversations")
     activate.add_argument("--intent", help="existing 079 classifier intent")
+    activate.add_argument("--topic", help="topic path from existing 079 topic reasoning, e.g. science/biology")
     sub.add_parser("stats", help="show database statistics")
     args = parser.parse_args()
 
@@ -43,7 +45,7 @@ def main():
             text = "".join(lines)
         else:
             text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
-        branch = route_primary(args.intent) if args.intent else args.branch
+        branch = route_primary(args.intent, args.topic) if args.intent else args.branch
         print(ingest(text, branch))
     elif args.command == "connect":
         print({"cross_branch_links": discover_cross_branch()})
