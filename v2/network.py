@@ -33,6 +33,7 @@ def clean_path(value: str) -> str:
 class AssociativeNetwork:
     def __init__(self):
         bootstrap()
+        self._id_cache = None
 
     def _branch_file(self, branch: str) -> Path:
         branch = clean_path(branch)
@@ -102,6 +103,7 @@ class AssociativeNetwork:
             "weights": {},
         }
         self._save_nodes(branch, nodes)
+        self._id_cache = None
         return node_id
 
     def find_word(self, word: str) -> tuple[str, dict] | None:
@@ -149,13 +151,15 @@ class AssociativeNetwork:
         """Spread activation from seed words; cross-branch links are secondary paths."""
         queue = [(word.lower(), primary_branch, 1.0, 0) for word in seeds]
         visited: dict[int, dict] = {}
+        branch_cache = {}
+        changed_branches = set()
         cross = _read(DATA / "cross_links.json", {"links": []}).get("links", [])
         cross_by_id: dict[int, list] = {}
         for link in cross:
             cross_by_id.setdefault(int(link["from"]), []).append(link)
         while queue and len(visited) < max_nodes:
             word, branch, activation, depth = queue.pop(0)
-            nodes = self._load_nodes(branch)
+            nodes = branch_cache.setdefault(branch, self._load_nodes(branch))
             node = nodes.get(word)
             if not node or depth > max_depth:
                 continue
@@ -166,7 +170,9 @@ class AssociativeNetwork:
                                 "activation": activation, "depth": depth}
             node["use_count"] = int(node.get("use_count", 0)) + 1
             node["last_used"] = __import__("time").time()
-            self._save_nodes(branch, nodes)
+            for target_id, edge_weight in list(node.get("weights", {}).items()):
+                node["weights"][target_id] = min(1.0, float(edge_weight) + 0.002)
+            changed_branches.add(branch)
             if depth == max_depth:
                 continue
             for other_id in node.get("outgoing", []):
@@ -180,15 +186,19 @@ class AssociativeNetwork:
                 if other:
                     next_word, next_branch, _ = other
                     queue.append((next_word, next_branch, activation * float(link["weight"]) * 0.65, depth + 1))
+        for changed in changed_branches:
+            self._save_nodes(changed, branch_cache[changed])
         return sorted(visited.values(), key=lambda x: x["activation"], reverse=True)
 
     def _find_id(self, node_id: int):
-        for file in VOCAB.rglob("nodes.json"):
-            nodes = _read(file, {"nodes": {}}).get("nodes", {})
-            for word, node in nodes.items():
-                if int(node.get("id", -1)) == node_id:
-                    return word, str(file.parent.relative_to(VOCAB)), node
-        return None
+        if self._id_cache is None:
+            self._id_cache = {}
+            for file in VOCAB.rglob("nodes.json"):
+                nodes = _read(file, {"nodes": {}}).get("nodes", {})
+                branch = str(file.parent.relative_to(VOCAB))
+                for word, node in nodes.items():
+                    self._id_cache[int(node.get("id", -1))] = (word, branch, node)
+        return self._id_cache.get(int(node_id))
 
     def stats(self) -> dict:
         count = 0
