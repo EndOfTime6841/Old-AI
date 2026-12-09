@@ -78,7 +78,8 @@ class CommandEngine:
             return "Use 'learn wiki TOPIC' or 'learn HTTPS_URL'. For web learning, use a public HTTPS page URL."
         if low=="vocab":
             p=DATA/"vocab_corpus.txt"; txt=p.read_text(encoding="utf-8") if p.exists() else ""
-            return f"Vocabulary corpus: {len(tokenize(txt))} tokens. Use vocab add/paste/fetch/wiki."\n        if low=="vocab clear":
+            return f"Vocabulary corpus: {len(tokenize(txt))} tokens. Use vocab add/paste/fetch/wiki."
+        if low=="vocab clear":
             p=DATA/"vocab_corpus.txt"
             if p.exists(): shutil.copy2(p,p.with_suffix(".txt.bak"))
             p.write_text("",encoding="utf-8")

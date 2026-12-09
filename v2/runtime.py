@@ -30,16 +30,16 @@ def run() -> None:
                 lines.append(item)
             from .vocabboot import DATA
             import json
-            text="\\n".join(lines)[:500000]
+            text="\n".join(lines)[:500000]
             if result=="__PASTE_PYVOC__":
                 path=DATA/"pyvoc.jsonl"
                 with path.open("a",encoding="utf-8") as handle:
-                    handle.write(json.dumps({"source":"manual-paste","text":text},ensure_ascii=False)+"\\n")
+                    handle.write(json.dumps({"source":"manual-paste","text":text},ensure_ascii=False)+"\n")
                 print("079: Stored reference text; it is not executed.")
             else:
                 from .ingest import ingest
                 path=DATA/"vocab_corpus.txt"
-                with path.open("a",encoding="utf-8") as handle: handle.write(text+"\\n")
+                with path.open("a",encoding="utf-8") as handle: handle.write(text+"\n")
                 outcome=ingest(text)
                 print("079: Text ingested into graph and neural branches:",outcome)
             continue
