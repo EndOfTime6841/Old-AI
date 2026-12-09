@@ -1,54 +1,49 @@
 #!/usr/bin/env python3
-"""Plain-text ingestion for the v2 network."""
+"""Bidirectional text ingestion into the associative graph and neural branches."""
 from __future__ import annotations
-
 import argparse
 from pathlib import Path
-
 from .connections import discover
 from .network import AssociativeNetwork, tokenize
 from .routing import route_primary
 from .vocabboot import DATA, bootstrap
-
+from .neural import train as neural_train
 
 def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
     bootstrap()
     tokens = tokenize(text)
     net = AssociativeNetwork()
     unique = list(dict.fromkeys(tokens))
-    for word in unique:
-        net.add_word(word, branch)
+    for word in unique: net.add_word(word, branch)
     connections = discover(text, branch)
+    neural = neural_train(text, source="graph-ingest")
     log = DATA / "ingest_log.jsonl"
     with log.open("a", encoding="utf-8") as handle:
-        handle.write(f"branch={branch}\ttokens={len(tokens)}\tunique={len(unique)}\tconnections={connections}\n")
-    return {"tokens": len(tokens), "unique_words": len(unique), "connections": connections,
-            "branch": branch}
-
+        import json
+        handle.write(json.dumps({"branch":branch,"tokens":len(tokens),"unique":len(unique),
+                                 "connections":connections,"neural_branch":neural["branch"]})+"\n")
+    return {"tokens":len(tokens),"unique_words":len(unique),"connections":connections,
+            "branch":branch,"neural":neural}
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("file", nargs="?", help="Plain-text file; omit to read stdin")
-    parser.add_argument("--branch", default="vocabulary_conversations",
-                        help="Top-level branch or nested path, e.g. vocabulary_conversations/science/biology")
-    parser.add_argument("--intent", help="existing 079 classifier intent; maps to one of the three root branches")
-    parser.add_argument("--paste", action="store_true",
-                        help="paste text interactively; finish with END on its own line")
-    args = parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file",nargs="?")
+    parser.add_argument("--branch",default="vocabulary_conversations")
+    parser.add_argument("--intent")
+    parser.add_argument("--paste",action="store_true")
+    args=parser.parse_args()
     if args.paste:
         import sys
         print("Paste text. Enter END on its own line to finish.")
-        lines = []
+        lines=[]
         for line in sys.stdin:
-            if line.strip() == "END":
-                break
+            if line.strip()=="END": break
             lines.append(line)
-        text = "".join(lines)
+        text="".join(lines)
     else:
-        text = Path(args.file).read_text(encoding="utf-8") if args.file else __import__("sys").stdin.read()
-    branch = route_primary(args.intent) if args.intent else args.branch
-    print("Ingested:", ingest(text, branch))
+        import sys
+        text=Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
+    branch=route_primary(args.intent) if args.intent else args.branch
+    print("Ingested:",ingest(text,branch))
 
-
-if __name__ == "__main__":
-    main()
+if __name__=="__main__": main()
