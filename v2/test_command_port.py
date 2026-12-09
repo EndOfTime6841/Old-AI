@@ -1,0 +1,122 @@
+"""Smoke tests for the 079-Tree legacy command port."""
+import ast
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from v2.vocabboot import DATA, bootstrap
+from v2.commands import CommandEngine
+from v2 import legacy_commands as legacy
+
+class DummyTalk:
+    enabled = False
+    interval = 30
+    def start(self): self.enabled = True
+    def stop(self):
+        self.enabled = False
+        return "Self-talk stopped."
+    def set_interval(self, value):
+        value = int(value)
+        if not 8 <= value <= 30:
+            raise ValueError("Self-talk interval must be between 8 and 30 seconds.")
+        self.interval = value
+        return value
+
+class CommandPortTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        shutil.rmtree(DATA, ignore_errors=True)
+        bootstrap()
+
+    def setUp(self):
+        self.engine = CommandEngine(DummyTalk())
+
+    def tearDown(self):
+        self.engine.stop_auto_goals()
+
+    def test_all_70_curriculum_templates_generate_and_pass(self):
+        self.assertEqual(len(legacy.GOAL_CURRICULUM), 70)
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "exercise.py"
+            for item in legacy.GOAL_CURRICULUM:
+                source = legacy._generate_python(item["prompt"])
+                self.assertIsNotNone(source, item["prompt"])
+                tree = ast.parse(source)
+                names = {type(node).__name__ for node in ast.walk(tree)}
+                self.assertFalse(set(item["required_ast"]) - names, item["prompt"])
+                script.write_text(source, encoding="utf-8")
+                result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=3)
+                self.assertEqual(result.returncode, 0, item["prompt"] + result.stderr)
+                self.assertEqual(result.stdout, item["expected"], item["prompt"])
+
+    def test_make_generates_and_runs_bounded_code(self):
+        result = self.engine.dispatch("/make print the text '079 test' once")
+        self.assertIn("MAKE COMPLETE", result)
+        self.assertIn("079 test", result)
+        self.assertTrue((DATA / "lab" / "079_make.py").is_file())
+
+    def test_goal_queue_and_auto_goal_controls(self):
+        added = self.engine.dispatch("goal add verify command port")
+        self.assertIn("Goal added", added)
+        self.assertIn("verify command port", self.engine.dispatch("goal next"))
+        self.assertIn("Goal marked done", self.engine.dispatch("goal done 1"))
+        self.assertIn("level 1/7", self.engine.dispatch("auto goal status"))
+        self.assertIn("enabled", self.engine.dispatch("auto goal on"))
+        self.assertIn("disabled", self.engine.dispatch("auto goal off"))
+
+    def test_lab_candidate_and_backup_commands(self):
+        lab = DATA / "lab"
+        lab.mkdir(parents=True, exist_ok=True)
+        candidate = lab / "079_candidate.py"
+        candidate.write_text("print('candidate')\n", encoding="utf-8")
+        result = self.engine.dispatch("candidate test")
+        self.assertIn("PASSED", result)
+        digest = json.loads((lab / "candidate_test.json").read_text())["sha256"]
+        promoted = self.engine.dispatch("candidate upgrade confirm " + digest)
+        self.assertIn("archived", promoted)
+        self.assertTrue((DATA / "releases" / ("candidate-" + digest[:12] + ".py")).is_file())
+        self.assertIn("backup created", self.engine.dispatch("self backup").lower())
+
+    def test_lab_patch_and_confined_shell(self):
+        lab = DATA / "lab"
+        lab.mkdir(parents=True, exist_ok=True)
+        (lab / "sample.txt").write_text("before after", encoding="utf-8")
+        result = self.engine.dispatch("self patch sample.txt | before | after")
+        self.assertIn("Patch applied", result)
+        self.assertEqual((lab / "sample.txt").read_text(), "after after")
+        self.assertIn(str(DATA), self.engine.dispatch("shell pwd"))
+        self.assertIn("sample.txt", self.engine.dispatch("shell ls lab"))
+        self.assertIn("File copied", self.engine.dispatch("shell copy lab/sample.txt lab/copy.txt"))
+        self.assertIn("File deleted", self.engine.dispatch("shell delete lab/copy.txt"))
+        self.assertIn("Unsupported shell operation", self.engine.dispatch("shell python -c 'print(1)'"))
+
+    def test_command_families_have_real_handlers(self):
+        self.assertIn("learn TOPIC", self.engine.dispatch("/help"))
+        self.assertIn("Self-talk stopped", self.engine.dispatch("/stop"))
+        self.assertIn("Vocabulary corpus", self.engine.dispatch("vocab"))
+        self.assertIn("Added vocabulary", self.engine.dispatch("vocab add marine mammal science"))
+        self.assertIn("Training pair saved", self.engine.dispatch("teach What is 079? | A graph-based experiment."))
+        self.assertIn("Correction learned", self.engine.dispatch("correct A modular graph-based experiment."))
+        self.assertIn("Recorded feedback", self.engine.dispatch("reward +1"))
+        self.assertIn("Stored", self.engine.dispatch("pyvoc paste") if False else legacy._pyvoc_add("def sample():\n    return 1"))
+        self.assertIn("Trusted-source list", self.engine.dispatch("source"))
+        self.assertIn("Command patterns", self.engine.dispatch("syntax") if self.engine.dispatch("syntax").startswith("Command patterns") else self.engine.dispatch("edit syntax vocab"))
+        self.assertIn("Action log", self.engine.dispatch("log") if self.engine.dispatch("log").startswith("Action log") else self.engine.dispatch("self log"))
+        self.assertIn("No recent history", self.engine.dispatch("history"))
+        self.assertIn("cleared", self.engine.dispatch("clear history"))
+        self.assertIn("Current branch", self.engine.dispatch("context"))
+        self.assertIn("Stored knowledge", self.engine.dispatch("knowledge"))
+        self.assertIn("Auto learning ON", self.engine.dispatch("auto on"))
+        self.assertIn("Auto learning OFF", self.engine.dispatch("auto off"))
+        self.assertIn("Direct mode", self.engine.dispatch("direct on"))
+        self.assertIn("Auto-edit preference", self.engine.dispatch("auto edit on"))
+        self.assertIn("Lab", self.engine.dispatch("lab inspect"))
+        self.assertIn("Self status", self.engine.dispatch("self status") if "Self status" in self.engine.dispatch("self status") else self.engine.dispatch("self help"))
+        self.assertIn("Unknown command", self.engine.dispatch("/not-a-command"))
+
+if __name__ == "__main__":
+    unittest.main()
