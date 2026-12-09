@@ -21,7 +21,7 @@ def run() -> None:
         try: result=engine.dispatch(line)
         except Exception as exc: result=f"[079] Command failed: {type(exc).__name__}: {exc}"
         if result in ("__PASTE_PYVOC__", "__PASTE_VOCAB__", "__PASTE_INGEST__"):
-            print("Paste Python reference text. Enter END on its own line.")
+            print("Paste text. Enter END on its own line.")
             lines=[]
             while True:
                 try: item=input()
