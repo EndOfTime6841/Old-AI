@@ -186,4 +186,10 @@ class CommandEngine:
         lines.append("Neural branch activation:")
         for name,items in nact.items():
             lines.append(f"  {name}: "+", ".join(f"{x['word']}({x['score']})" for x in items[:5]))
+            # Feed neural suggestions back into the graph with weak, traceable links.
+            tree_branch = {"arithmetic":"arithmetic_logic","code":"code_execution"}.get(name,"vocabulary_conversations/"+name)
+            for seed in tokenize(msg)[:8]:
+                for item in items[:3]:
+                    if item["word"] != seed:
+                        self.net.connect(seed,item["word"],branch,tree_branch,weight=0.15)
         return "\n".join(lines)
