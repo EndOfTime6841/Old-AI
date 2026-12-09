@@ -162,7 +162,15 @@ class CommandEngine:
             self.last_question=q.strip(); return "Training pair saved; associative graph and neural branches both updated."
         if low.startswith("correct "):
             if not self.last_question: return "There is no previous question to correct."
-            return self.dispatch("teach "+self.last_question+" | "+msg[8:].strip())
+            corrected=msg[8:].strip()
+            if not corrected: return "Provide the corrected answer after the word correct."
+            p=DATA/"training_pairs.jsonl"; p.parent.mkdir(parents=True,exist_ok=True)
+            with p.open("a",encoding="utf-8") as handle:
+                handle.write(json.dumps({"q":self.last_question,"a":corrected},ensure_ascii=False)+"\\n")
+            ingest(self.last_question+" "+corrected)
+            neural_train(self.last_question+" "+corrected,source="correction")
+            self.last_answer=corrected
+            return "Correction learned. Training pair saved; graph and neural branches updated."
         if low=="knowledge":
             p=DATA/"knowledge.jsonl"; return f"Stored knowledge records: {len(p.read_text(encoding='utf-8').splitlines()) if p.exists() else 0}"
         if low.startswith("forget "):
