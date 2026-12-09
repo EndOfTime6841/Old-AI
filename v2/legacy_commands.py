@@ -10,6 +10,7 @@ import ast
 import hashlib
 import json
 import os
+import random
 import re
 import shlex
 import shutil
@@ -222,26 +223,224 @@ def _auto_goal(engine, arg):
         return f"Automatic goal interval set to {seconds}s."
     return "Use auto goal on/off/status or auto goal interval SECONDS."
 
+def _generate_python(message):
+    """Generate only bounded, deterministic Python templates from task language."""
+    text = message.strip()
+    m = re.search(r"""print the text ["'](.+?)["'] once""", text, re.I)
+    if m:
+        return "print(" + repr(m.group(1)) + ")\n"
+    m = re.search(r"""assign the text ["'](.+?)["'] to variable (\w+) and print \2""", text, re.I)
+    if m:
+        return f"{m.group(2)} = {m.group(1)!r}\nprint({m.group(2)})\n"
+    m = re.search(r"""assign integer (-?\d+) to (\w+), add (-?\d+), and print the result""", text, re.I)
+    if m:
+        value, name, addend = int(m.group(1)), m.group(2), int(m.group(3))
+        return f"{name} = {value}\n{name} += {addend}\nprint({name})\n"
+    m = re.search(r"""create a boolean variable named (\w+) with value (True|False) and print it""", text, re.I)
+    if m:
+        return f"{m.group(1)} = {m.group(2).title()}\nprint({m.group(1)})\n"
+    m = re.search(r"""if (-?\d+) is greater than (-?\d+), print ["'](.+?)["']; otherwise print ["'](.+?)["']""", text, re.I)
+    if m:
+        first, second = int(m.group(1)), int(m.group(2))
+        return (f"first = {first}\nsecond = {second}\n"
+                f"if first > second:\n    print({m.group(3)!r})\n"
+                f"else:\n    print({m.group(4)!r})\n")
+    m = re.search(r"""print integers from 0 through (\d+) minus 1 using a for loop""", text, re.I)
+    if m:
+        end = int(m.group(1))
+        if not 1 <= end <= 1000: return None
+        return f"for number in range({end}):\n    print(number)\n"
+    m = re.search(r"""(?:print|display|output)s? (?:every )?(?:the )?(?:integer|number)s? from (-?\d+) to (-?\d+), inclusive, using (?:a )?(?:for )?loop""", text, re.I)
+    if not m:
+        m = re.search(r"""print every integer from (-?\d+) to (-?\d+) inclusive using range""", text, re.I)
+    if m:
+        first, last = int(m.group(1)), int(m.group(2))
+        if abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return f"for number in range({first}, {last + step}, {step}):\n    print(number)\n"
+    m = re.search(r"""(?:print|display|output)s? (?:the )?(?:word|text)?\s*["'](.+?)["'] (?:exactly )?(\d+) times""", text, re.I)
+    if m:
+        phrase, count = m.group(1), int(m.group(2))
+        if not 1 <= count <= 1000: return None
+        return f"for _ in range({count}):\n    print({phrase!r})\n"
+    m = re.search(r"""(?:calculate )?(?:the )?sum (?:of )?(?:all )?(?:integers|numbers) from (-?\d+) to (-?\d+)(?: using a loop)?""", text, re.I)
+    if m:
+        first, last = int(m.group(1)), int(m.group(2))
+        if abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return (f"total = 0\nfor number in range({first}, {last + step}, {step}):\n"
+                "    total += number\nprint(total)\n")
+    m = re.search(r"""(?:calculate )?(?:the )?sum (?:of )?even (?:integers|numbers) from (-?\d+) to (-?\d+)""", text, re.I)
+    if m:
+        first, last = int(m.group(1)), int(m.group(2))
+        if abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return (f"total = 0\nfor number in range({first}, {last + step}, {step}):\n"
+                "    if number % 2 == 0:\n        total += number\nprint(total)\n")
+    m = re.search(r"""count multiples of (\d+) from (-?\d+) to (-?\d+)""", text, re.I)
+    if m:
+        divisor, first, last = map(int, m.groups())
+        if divisor == 0 or abs(last-first) > 1000: return None
+        step = 1 if last >= first else -1
+        return (f"count = 0\nfor number in range({first}, {last + step}, {step}):\n"
+                f"    if number % {divisor} == 0:\n        count += 1\nprint(count)\n")
+    m = re.search(r"""factorial of (\d+)""", text, re.I)
+    if m:
+        value = int(m.group(1))
+        if value > 100: return None
+        return ("result = 1\nfor factor in range(2, " + str(value + 1) +
+                "):\n    result *= factor\nprint(result)\n")
+    m = re.search(r"""calculate (?:the )?expression (.+)""", text, re.I)
+    if m:
+        expr = m.group(1).strip().rstrip("?.!")
+        try:
+            tree = ast.parse(expr, mode="eval")
+            allowed = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult,
+                       ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.UAdd, ast.USub, ast.Load)
+            if any(not isinstance(n, allowed) for n in ast.walk(tree)): return None
+            if any(isinstance(n, ast.Constant) and (isinstance(n.value, bool) or not isinstance(n.value, (int, float))) for n in ast.walk(tree)): return None
+            return "answer = " + expr + "\nprint(answer)\n"
+        except SyntaxError:
+            return None
+    return None
+
+def _build_goal_curriculum():
+    exercises = []
+    words = ["memory", "orbit", "signal", "archive", "nebula", "sensor", "circuit", "sequence", "module", "pinniped"]
+    for index in range(10):
+        seed = 31 + index * 7
+        if index == 0:
+            prompt = f'Print the text "{words[index]}" once.'
+            expected = words[index] + "\n"; required = ["Call"]; name = "print function"
+        elif index == 1:
+            prompt = f'Assign the text "{words[index]}" to variable message and print message.'
+            expected = words[index] + "\n"; required = ["Assign", "Name", "Call"]; name = "string variable"
+        elif index == 2:
+            value, addend = 4 + seed % 8, 2 + index
+            prompt = f"Assign integer {value} to number, add {addend}, and print the result."
+            expected = str(value + addend) + "\n"; required = ["Assign", "AugAssign", "Name", "Call"]; name = "integer variable and update"
+        elif index == 3:
+            truth = "True" if index % 2 else "False"
+            prompt = f"Create a boolean variable named ready with value {truth} and print it."
+            expected = truth + "\n"; required = ["Assign", "Constant", "Call"]; name = "boolean value"
+        elif index == 4:
+            first, second = 12 + index, 4 + index
+            prompt = f'If {first} is greater than {second}, print "yes"; otherwise print "no".'
+            expected = "yes\n" if first > second else "no\n"; required = ["If", "Compare", "Assign", "Call"]; name = "if and else"
+        elif index == 5:
+            end = 3 + index
+            prompt = f"Print integers from 0 through {end} minus 1 using a for loop."
+            expected = "".join(str(n) + "\n" for n in range(end)); required = ["For", "Call", "Name"]; name = "for loop"
+        elif index == 6:
+            first, last = index - 2, index + 3
+            prompt = f"Print every integer from {first} to {last} inclusive using range."
+            expected = "".join(str(n) + "\n" for n in range(first, last + 1)); required = ["For", "Call"]; name = "range and boundaries"
+        elif index == 7:
+            count = 3 + index
+            prompt = f'Print the word "{words[index]}" exactly {count} times using a loop.'
+            expected = (words[index] + "\n") * count; required = ["For", "Call"]; name = "loop repetition"
+        elif index == 8:
+            first, last = 2 + index, 7 + index
+            prompt = f"Sum all integers from {first} to {last} using a loop."
+            expected = str(sum(range(first, last + 1))) + "\n"; required = ["For", "AugAssign", "Call"]; name = "accumulator"
+        else:
+            first, last = 2 + index, 12 + index
+            prompt = f"Sum even integers from {first} to {last} using a loop and an if condition."
+            expected = str(sum(n for n in range(first, last + 1) if n % 2 == 0)) + "\n"; required = ["For", "If", "AugAssign", "Call"]; name = "combined fundamentals"
+        exercises.append({"level": 1, "name": name, "prompt": prompt, "expected": expected, "required_ast": required})
+    for level in range(2, 8):
+        for index in range(10):
+            seed = level * 17 + index * 3
+            first = index + level
+            last = first + 3 + (seed % 5)
+            if level == 2:
+                prompt = f"Print every integer from {first} to {last}, inclusive, using a loop."
+                expected = "".join(str(n) + "\n" for n in range(first, last + 1)); required, name = ["For"], "inclusive range"
+            elif level == 3:
+                prompt = f"Calculate the sum of all integers from {first} to {last} using a loop."
+                expected = str(sum(range(first, last + 1))) + "\n"; required, name = ["For", "AugAssign"], "accumulation"
+            elif level == 4:
+                prompt = f"Calculate the sum of even integers from {first} to {last} using a loop and a condition."
+                expected = str(sum(n for n in range(first, last + 1) if n % 2 == 0)) + "\n"; required, name = ["For", "If", "AugAssign"], "loop and condition"
+            elif level == 5:
+                divisor = 2 + (index % 4)
+                prompt = f"Count multiples of {divisor} from {first} to {last} using a loop and a condition."
+                expected = str(sum(1 for n in range(first, last + 1) if n % divisor == 0)) + "\n"; required, name = ["For", "If", "AugAssign"], "conditional counting"
+            elif level == 6:
+                value = 2 + (seed % 10)
+                prompt = f"Calculate the factorial of {value} using a loop."
+                result = 1
+                for factor in range(2, value + 1): result *= factor
+                expected = str(result) + "\n"; required, name = ["For", "AugAssign"], "iterative algorithm"
+            else:
+                expression = f"{first} * {last} + {index}"
+                prompt = f"Calculate the expression {expression}."
+                expected = str(first * last + index) + "\n"; required, name = ["Assign"], "combined calculation"
+            exercises.append({"level": level, "name": name, "prompt": prompt, "expected": expected, "required_ast": required})
+    for item in exercises:
+        item["signature"] = hashlib.sha256((item["prompt"] + "|" + item["expected"]).encode("utf-8")).hexdigest()
+    return exercises
+
+GOAL_CURRICULUM = _build_goal_curriculum()
+
 def _run_goal_cycle(engine):
-    data = _goals()
-    goal = next((g for g in data["goals"] if not g.get("done")), None)
-    if not goal:
-        return "No pending goals."
-    title = goal["title"]
-    # A bounded study cycle: learn a topic only when the goal explicitly asks
-    # for a factual topic; otherwise create a small, inspectable practice record.
-    if title.lower().startswith(("learn ", "research ")):
-        topic = re.sub(r"^(learn|research)\s+", "", title, flags=re.I)
-        result = learn_wikipedia(topic)
-        neural_train(topic + " " + result["title"], source="auto-goal")
-        note = f"researched {result['title']} ({result['sentences_added']} new sentences)"
-    else:
-        text = f"Objective: {title}. This is a planning example for the 079-Tree objective queue."
-        ingest(text)
-        neural_train(text, source="auto-goal")
-        note = "recorded a planning example in graph and neural branches"
-    _append(DATA / "goal_training.jsonl", json.dumps({"goal_id": goal["id"], "title": title, "result": note, "at": time.time()}, ensure_ascii=False))
-    return f"Goal cycle: {note}. The goal remains pending until you mark it done."
+    data = _read(GOALS, {"next_id": 1, "goals": []})
+    progress = data.setdefault("auto_training", {"level": 1, "streak": 0, "score": 0, "runs": 0, "completed_signatures": []})
+    level = max(1, min(7, int(progress.get("level", 1))))
+    completed = set(progress.get("completed_signatures", []))
+    choices = [x for x in GOAL_CURRICULUM if x["level"] == level and x["signature"] not in completed]
+    if not choices:
+        choices = [x for x in GOAL_CURRICULUM if x["level"] == level]
+        completed = set()
+    exercise = random.choice(choices)
+    source = _generate_python(exercise["prompt"])
+    passed = False
+    reason = "No supported procedure was generated."
+    output = ""
+    if source:
+        try:
+            tree = ast.parse(source, filename="079_goal_candidate.py")
+            node_names = {type(node).__name__ for node in ast.walk(tree)}
+            missing = [name for name in exercise["required_ast"] if name not in node_names]
+            if missing:
+                reason = "Required procedure structure missing: " + ", ".join(missing)
+            else:
+                LAB.mkdir(parents=True, exist_ok=True)
+                target = LAB / ("goal-" + exercise["signature"][:12] + ".py")
+                target.write_text(source, encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(target)], cwd=str(LAB), capture_output=True,
+                    text=True, timeout=5, check=False,
+                    env={"PATH": os.environ.get("PATH", ""), "HOME": str(LAB),
+                         "TMPDIR": str(LAB), "PYTHONIOENCODING": "utf-8"},
+                )
+                output = result.stdout[:2000]
+                passed = result.returncode == 0 and result.stdout == exercise["expected"]
+                reason = "Output and AST structure verified." if passed else f"Exit={result.returncode}; expected output mismatch. {result.stderr[-500:]}"
+                target.unlink(missing_ok=True)
+        except Exception as exc:
+            reason = f"{type(exc).__name__}: {exc}"
+    progress["runs"] = int(progress.get("runs", 0)) + 1
+    progress["score"] = int(progress.get("score", 0)) + (10 if passed else -5)
+    progress["streak"] = int(progress.get("streak", 0)) + 1 if passed else 0
+    if passed:
+        completed.add(exercise["signature"])
+    progress["completed_signatures"] = sorted(completed)
+    passed_this_level = sum(1 for item in GOAL_CURRICULUM if item["level"] == level and item["signature"] in completed)
+    if passed_this_level >= 10 and level < 7:
+        progress["level"] = level + 1
+        progress["completed_signatures"] = []
+        progress["streak"] = 0
+        reason += f" All 10 objectives passed; level {level + 1} unlocked."
+    data["auto_training"] = progress
+    _write(GOALS, data)
+    record = {"at": time.time(), "level": level, "name": exercise["name"], "prompt": exercise["prompt"],
+              "generated": source or "", "expected": exercise["expected"], "output": output,
+              "passed": passed, "score": progress["score"], "reason": reason}
+    _append(DATA / "goal_training.jsonl", json.dumps(record, ensure_ascii=False))
+    _log("AUTO_GOAL", f"level={level} exercise={exercise['name']} passed={passed} score={progress['score']}")
+    return f"Level {level}: {exercise['name']} — {'PASS' if passed else 'FAIL'}; score {progress['score']}. {reason}"
+
 
 def _pyvoc_list():
     if not PYVOC.exists() or not PYVOC.stat().st_size:
