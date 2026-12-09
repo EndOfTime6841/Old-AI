@@ -89,8 +89,8 @@ class CommandEngine:
         if low.startswith("vocab add "):
             text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True); p.open("a",encoding="utf-8").write(text+"\n")
             result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
-        if low=="vocab paste":
-            return "Paste mode is available through /ingest (finish with END); use 'vocab add TEXT' for one-line additions."
+        if low=="vocab paste": return "__PASTE_VOCAB__"
+        if low=="/ingest": return "__PASTE_INGEST__"
         if low.startswith("vocab fetch "):
             try:
                 text,size,url=fetch_text(msg[12:].strip()); p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True)
