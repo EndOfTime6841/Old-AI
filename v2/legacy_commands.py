@@ -566,7 +566,7 @@ def _votes(engine, arg):
 
 def _create_backup():
     BACKUPS.mkdir(parents=True, exist_ok=True)
-    target = BACKUPS / time.strftime("data-%Y%m%d-%H%M%S.zip")
+    target = BACKUPS / (time.strftime("data-%Y%m%d-%H%M%S") + f"-{time.time_ns()}.zip")
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in DATA.rglob("*"):
             if path.is_file() and BACKUPS not in path.parents:
@@ -618,12 +618,13 @@ def _self_command(engine, arg):
             return "Use: self patch FILE | OLD TEXT | NEW TEXT"
         try:
             target = _safe_data_path("lab/" + payload[0].strip())
+            old_text, new_text = payload[1].strip(), payload[2].strip()
             if not target.is_file():
                 return "Lab target not found."
             original = target.read_text(encoding="utf-8")
-            if payload[1] not in original:
+            if old_text not in original:
                 return "Patch not applied: OLD TEXT was not found."
-            updated = original.replace(payload[1], payload[2], 1)
+            updated = original.replace(old_text, new_text, 1)
             if target.suffix == ".py":
                 compile(updated, str(target), "exec")
             shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
