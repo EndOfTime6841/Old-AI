@@ -199,7 +199,13 @@ def _auto_goal(engine, arg):
     config = engine.config
     low = arg.strip().lower()
     if low in ("", "status"):
-        return f"Automatic goal training: {'ON' if config.get('auto_goal') else 'OFF'}; interval {config.get('goal_interval', 20)}s."
+        progress = _read(GOALS, {}).get("auto_training", {})
+        level = int(progress.get("level", 1))
+        done = len(progress.get("completed_signatures", []))
+        return (f"Automatic goal training: {'ON' if config.get('auto_goal') else 'OFF'}; "
+                f"interval {config.get('goal_interval', 20)}s; level {level}/7; "
+                f"objectives {done}/10; score {progress.get('score', 0)}; "
+                f"runs {progress.get('runs', 0)}.")
     if low == "on":
         config["auto_goal"] = True
         _write(DATA / "config.json", config)
