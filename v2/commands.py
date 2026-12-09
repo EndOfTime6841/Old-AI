@@ -9,6 +9,8 @@ from .neural import train as neural_train, activate as neural_activate, status a
 from .learning import learn_url, learn_wikipedia, fetch_text
 from .connections import discover_cross_branch
 from .lifecycle import maintain, curiosity_status, evolve as evolve_model
+from .legacy_commands import dispatch_legacy, _run_goal_cycle
+import threading
 
 def _json(path, default):
     try: return json.loads(path.read_text(encoding="utf-8"))
@@ -24,6 +26,37 @@ class CommandEngine:
         self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30})
         self.templates=_json(DATA/"command_templates.json",{})
         self.votes=_json(DATA/"votes.json",{})
+        self.last_answer=""
+        self._goal_stop=threading.Event()
+        self._goal_thread=None
+        if self.config.get("auto_goal"):
+            self.start_auto_goals()
+    def start_auto_goals(self):
+        if self._goal_thread and self._goal_thread.is_alive():
+            return
+        self._goal_stop.clear()
+        def worker():
+            while not self._goal_stop.wait(max(10, int(self.config.get("goal_interval",20)))):
+                try:
+                    result=_run_goal_cycle(self)
+                    print("[079 auto-goal]", result)
+                except Exception as exc:
+                    print("[079 auto-goal warning]", type(exc).__name__, exc)
+        self._goal_thread=threading.Thread(target=worker,name="079-auto-goals",daemon=True)
+        self._goal_thread.start()
+    def stop_auto_goals(self):
+        self._goal_stop.set()
+        if self._goal_thread and self._goal_thread is not threading.current_thread():
+            self._goal_thread.join(timeout=1)
+    def restart_auto_goals(self):
+        self.stop_auto_goals()
+        if self.config.get("auto_goal"):
+            self.start_auto_goals()
+    def dispatch(self, raw):
+        result=self._dispatch(raw)
+        if isinstance(result,str) and result and not result.startswith("__"):
+            self.last_answer=result
+        return result
     def help(self):
         return ("079-Tree commands:\n"
         "learn TOPIC | learn wiki TOPIC | learn URL | vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC\n"
@@ -33,7 +66,7 @@ class CommandEngine:
         "goals | goal add TITLE | goal done ID | task DESCRIPTION | auto on/off\n"
         "lab files/results/read FILE/review | candidate test | pyvoc list/paste/fetch URL\n"
         "source | log | learn command NAME | TEMPLATE | DESCRIPTION | /help | /exit")
-    def dispatch(self, raw):
+    def _dispatch(self, raw):
         msg=raw.strip()
         if not msg: return ""
         low=msg.lower()
@@ -58,6 +91,8 @@ class CommandEngine:
                     return f"Self-talk interval set to {self.talk.interval} seconds (saved)."
                 except (ValueError,TypeError) as e: return str(e)
             return "Use self talk on/off/status/now or self talk interval 8..30."
+        legacy_result=dispatch_legacy(self,msg)
+        if legacy_result is not None: return legacy_result
         if low.startswith("learn command "):
             payload=msg[14:].split("|")
             if len(payload)!=3 or not all(x.strip() for x in payload): return "Use: learn command NAME | TEMPLATE | DESCRIPTION"
