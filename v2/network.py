@@ -93,6 +93,9 @@ class AssociativeNetwork:
         node_id = self._next_id()
         nodes[word] = {
             "word": word,
+            "created_at": __import__("time").time(),
+            "last_used": 0.0,
+            "use_count": 0,
             "incoming": [],
             "id": node_id,
             "outgoing": [],
@@ -161,6 +164,9 @@ class AssociativeNetwork:
                 continue
             visited[node_id] = {"id": node_id, "word": word, "branch": branch,
                                 "activation": activation, "depth": depth}
+            node["use_count"] = int(node.get("use_count", 0)) + 1
+            node["last_used"] = __import__("time").time()
+            self._save_nodes(branch, nodes)
             if depth == max_depth:
                 continue
             for other_id in node.get("outgoing", []):

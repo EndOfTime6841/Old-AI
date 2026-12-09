@@ -1,0 +1,61 @@
+"""Node lifecycle, curiosity queue, pruning and measurable evolution."""
+from __future__ import annotations
+import json, time
+from .vocabboot import DATA, VOCAB, bootstrap
+from .network import _read, _atomic_json
+from .learning import learn_wikipedia
+ARCHIVE=DATA/"archive"/"nodes.jsonl"
+QUEUE=DATA/"curiosity.json"
+def _load_queue(): return _read(QUEUE,{"pending":[],"researched":[]})
+def queue_topic(topic,reason,branch):
+ q=_load_queue(); key=topic.casefold()
+ if any(x["topic"].casefold()==key for x in q["pending"]+q["researched"]): return False
+ q["pending"].append({"topic":topic,"reason":reason,"branch":branch,"queued_at":time.time()})
+ _atomic_json(QUEUE,q); return True
+def _files(): return list(VOCAB.rglob("nodes.json"))
+def maintain(auto=False,max_research=1,decay=0.995,prune_after_days=30):
+ bootstrap(); now=time.time(); stats={"decayed_edges":0,"archived_nodes":0,"queued":0,"researched":0,"errors":[]}
+ for path in _files():
+  branch=str(path.parent.relative_to(VOCAB)); data=_read(path,{"nodes":{}}); nodes=data.get("nodes",{}); changed=False
+  for word,node in list(nodes.items()):
+   weights=node.setdefault("weights",{})
+   for target,value in list(weights.items()):
+    new=max(0.0,float(value)*decay)
+    if new<0.01: del weights[target]; stats["decayed_edges"]+=1; changed=True
+    elif round(new,6)!=round(float(value),6): weights[target]=round(new,6); stats["decayed_edges"]+=1; changed=True
+   strength=max((float(x) for x in weights.values()),default=0.0)
+   created=float(node.get("created_at",now)); unused=int(node.get("use_count",0))==0
+   if unused and now-created>=prune_after_days*86400 and strength<0.03:
+    ARCHIVE.parent.mkdir(parents=True,exist_ok=True)
+    with ARCHIVE.open("a",encoding="utf-8") as out: out.write(json.dumps({"branch":branch,"node":node,"archived_at":now},ensure_ascii=False)+"\\n")
+    del nodes[word]; stats["archived_nodes"]+=1; changed=True; continue
+   if strength<0.12 and (unused or int(node.get("use_count",0))<3):
+    if queue_topic(word,"weak or underused node",branch): stats["queued"]+=1
+  if changed: _atomic_json(path,{"nodes":nodes})
+ if auto and max_research>0:
+  q=_load_queue()
+  for item in list(q["pending"])[:max_research]:
+   try:
+    result=learn_wikipedia(item["topic"],branch=item["branch"]); q["pending"].remove(item)
+    q["researched"].append({"topic":item["topic"],"title":result["title"],"at":now}); stats["researched"]+=1
+   except Exception as exc:
+    item["last_error"]=f"{type(exc).__name__}: {exc}"; item["attempts"]=int(item.get("attempts",0))+1
+    stats["errors"].append(item["last_error"])
+  q["researched"]=q["researched"][-500:]; _atomic_json(QUEUE,q)
+ return stats
+def curiosity_status():
+ q=_load_queue(); return {"pending":len(q["pending"]),"researched":len(q["researched"]),"next":q["pending"][:10]}
+def _metrics():
+ nodes=edges=used=0
+ for path in _files():
+  for node in _read(path,{"nodes":{}}).get("nodes",{}).values():
+   nodes+=1; edges+=len(node.get("outgoing",[])); used+=int(node.get("use_count",0))
+ neural=DATA/"neural"/"branches.json"; size=neural.stat().st_size if neural.exists() else 0
+ graph_bytes=sum(p.stat().st_size for p in _files())
+ return {"nodes":nodes,"edges":edges,"total_activations":used,"graph_bytes":graph_bytes,"neural_bytes":size,
+         "knowledge_per_neural_kb":round(nodes/(size/1024),3) if size else 0}
+def evolve(passes=1):
+ passes=max(1,min(100,int(passes))); before=_metrics(); results=[]
+ for _ in range(passes): results.append(maintain(auto=False,max_research=0))
+ return {"passes":passes,"before":before,"after":_metrics(),"maintenance":results,
+         "note":"Evolution optimizes graph hygiene and reports efficiency; it does not rewrite executable code or blindly alter neural weights."}
