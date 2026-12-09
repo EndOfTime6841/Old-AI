@@ -303,11 +303,17 @@ def _generate_python(message):
             tree = ast.parse(expr, mode="eval")
             allowed = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult,
                        ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.UAdd, ast.USub, ast.Load)
-            if any(not isinstance(n, allowed) for n in ast.walk(tree)): return None
-            if any(isinstance(n, ast.Constant) and (isinstance(n.value, bool) or not isinstance(n.value, (int, float))) for n in ast.walk(tree)): return None
+            for node in ast.walk(tree):
+                if not isinstance(node, allowed): return None
+                if isinstance(node, ast.Constant):
+                    if isinstance(node.value, bool) or not isinstance(node.value, (int, float)): return None
+                    if abs(node.value) > 1_000_000_000: return None
+                if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+                    if not isinstance(node.right, ast.Constant) or abs(node.right.value) > 12: return None
             return "answer = " + expr + "\nprint(answer)\n"
         except SyntaxError:
             return None
+    return None
     return None
 
 def _build_goal_curriculum():
