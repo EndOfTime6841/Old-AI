@@ -58,14 +58,19 @@ class CommandEngine:
             self.last_answer=result
         return result
     def help(self):
-        return ("079-Tree commands:\n"
-        "learn TOPIC | learn wiki TOPIC | learn URL | vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC\n"
-        "teach QUESTION | ANSWER | correct ANSWER | knowledge | forget WORD | unteach WORD\n"
-        "train | evolve [1..100] | neural | history | clear history | context | stats | syntax\n"
-        "self talk on/off/status/now | self talk interval 8..30 | /stop\n"
-        "goals | goal add TITLE | goal done ID | task DESCRIPTION | auto on/off\n"
-        "lab files/results/read FILE/review | candidate test | pyvoc list/paste/fetch URL\n"
-        "source | log | learn command NAME | TEMPLATE | DESCRIPTION | /help | /exit")
+        return ("079-Tree commands:\\n"
+        "learn TOPIC | learn wiki TOPIC[, TOPIC2] | learn HTTPS_URL | web search QUERY | source\\n"
+        "vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC | vocab clear | edit vocab\\n"
+        "teach QUESTION | ANSWER | correct ANSWER | knowledge | forget WORD | unteach WORD | train\\n"
+        "evolve [1..100] | maintain | curiosity [status/run] | neural | history | clear history | context | stats | syntax\\n"
+        "self talk on/off/status/now | self talk interval 8..30 | /stop\\n"
+        "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status\\n"
+        "auto on/off | auto edit on/off | direct on/off | reward +/-N | log | learn command NAME | TEMPLATE | DESCRIPTION\\n"
+        "lab on/off/files/inspect/results/read FILE/review/do TASK | candidate test | candidate upgrade confirm HASH\\n"
+        "pyvoc list/paste/fetch HTTPS_URL | shell pwd/ls/cat/mkdir/copy/move/delete | self help/status/inspect/backup/test/patch/restore\\n"
+        "open seed text | open knowledge | edit seed text | edit 079.py | list files | where am I | disk space | read FILE\\n"
+        "/079-thought | /help | /exit\\n"
+        "Safety: shell is a confined data-file tool; downloaded code is never executed; active runtime files are not self-modified.")
     def _dispatch(self, raw):
         msg=raw.strip()
         if not msg: return ""
@@ -77,7 +82,10 @@ class CommandEngine:
         if low in ("/exit","/quit"): return "__EXIT__"
         if low.startswith("/branch "):
             self.branch=msg[8:].strip(); return "Active branch: "+self.branch
-        if low.startswith("/self talk"): low="self talk"+low[10:]
+        if low.startswith("/self talk"):
+            msg=msg[1:].strip(); low=msg.lower()
+        elif low.startswith("/") and low not in ("/stop", "/help", "/stats", "/neural", "/exit", "/quit"):
+            msg=msg[1:].strip(); low=msg.lower()
         if low=="self talk" or low.startswith("self talk "):
             arg=low[9:].strip()
             if arg=="on": self.talk.start(); return "Self-talk enabled."
@@ -127,7 +135,7 @@ class CommandEngine:
             text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True); p.open("a",encoding="utf-8").write(text+"\n")
             result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
         if low=="vocab paste": return "__PASTE_VOCAB__"
-        if low=="/ingest": return "__PASTE_INGEST__"
+        if low in ("/ingest","ingest"): return "__PASTE_INGEST__"
         if low.startswith("vocab fetch "):
             try:
                 text,size,url=fetch_text(msg[12:].strip()); p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True)
