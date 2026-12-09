@@ -33,7 +33,7 @@ def bootstrap() -> dict:
         "branches": {key: {"label": label, "path": key} for key, label in TOP_BRANCHES.items()},
     })
     write_json(DATA / "cross_links.json", {"links": []})
-    write_json(DATA / "ingest_log.jsonl", {})  # replaced with an append-only text log on first use
+    log_path = DATA / "ingest_log.jsonl"\n    if not log_path.exists():\n        log_path.touch()
     for key, label in TOP_BRANCHES.items():
         folder = VOCAB / key
         write_json(folder / "index.json", {
