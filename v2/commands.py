@@ -120,7 +120,7 @@ class CommandEngine:
                     results.append(f"Learned {result['title']}: {result['sentences_added']} new knowledge sentences.")
                 except Exception as e:
                     results.append(f"{topic}: Wikipedia learning failed: {type(e).__name__}: {e}")
-            return "\\n".join(results)
+            return "\n".join(results)
         if low.startswith("learn "):
             topic=msg[6:].strip()
             if topic.startswith(("https://","http://")):
