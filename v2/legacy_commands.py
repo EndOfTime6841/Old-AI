@@ -936,7 +936,7 @@ def dispatch_legacy(engine, message: str):
                 kept.append(item)
         p.write_text("".join(json.dumps(x, ensure_ascii=False)+"\n" for x in kept), encoding="utf-8")
         return f"Removed {removed} matching training pair(s); graph and neural weights remain as historical associations."
-    if low.startswith("pyvoc"):
+    if low == "pyvoc" or low.startswith("pyvoc "):
         arg = raw[5:].strip()
         if arg.lower() == "list":
             return _pyvoc_list()
@@ -951,7 +951,7 @@ def dispatch_legacy(engine, message: str):
         if arg.lower().startswith("paste "):
             return "__PASTE_PYVOC__"
         return "Use pyvoc list | pyvoc paste | pyvoc fetch HTTPS_URL."
-    if low.startswith("lab"):
+    if low == "lab" or low.startswith("lab "):
         return _lab(raw[3:].strip())
     if low == "candidate test":
         return _candidate_test()
@@ -959,7 +959,7 @@ def dispatch_legacy(engine, message: str):
         return _candidate_upgrade("")
     if low.startswith("candidate upgrade "):
         return _candidate_upgrade(raw[len("candidate upgrade "):])
-    if low.startswith("self"):
+    if low == "self" or low.startswith("self "):
         return _self_command(engine, raw[4:].strip())
     if low.startswith("shell "):
         return _shell(raw[6:])
