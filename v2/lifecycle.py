@@ -14,7 +14,7 @@ def queue_topic(topic,reason,branch):
  _atomic_json(QUEUE,q); return True
 def _files(): return list(VOCAB.rglob("nodes.json"))
 def maintain(auto=False,max_research=1,decay=0.995,prune_after_days=30):
- bootstrap(); now=time.time(); stats={"decayed_edges":0,"archived_nodes":0,"queued":0,"researched":0,"errors":[]}
+ bootstrap(); now=time.time(); stats={"decayed_edges":0,"archived_nodes":0,"queued":0,"researched":0,"errors":[]}; removed_ids=set()
  for path in _files():
   branch=str(path.parent.relative_to(VOCAB)); data=_read(path,{"nodes":{}}); nodes=data.get("nodes",{}); changed=False
   for word,node in list(nodes.items()):
@@ -31,10 +31,24 @@ def maintain(auto=False,max_research=1,decay=0.995,prune_after_days=30):
    if unused and now-created>=prune_after_days*86400 and strength<0.03:
     ARCHIVE.parent.mkdir(parents=True,exist_ok=True)
     with ARCHIVE.open("a",encoding="utf-8") as out: out.write(json.dumps({"branch":branch,"node":node,"archived_at":now},ensure_ascii=False)+"\\n")
+    removed_ids.add(int(node.get("id",-1)))
     del nodes[word]; stats["archived_nodes"]+=1; changed=True; continue
    if strength<0.12 and (unused or int(node.get("use_count",0))<3):
     if queue_topic(word,"weak or underused node",branch): stats["queued"]+=1
   if changed: _atomic_json(path,{"nodes":nodes})
+ if removed_ids:
+  for path in _files():
+   data=_read(path,{"nodes":{}}); nodes=data.get("nodes",{}); changed=False
+   for node in nodes.values():
+    old_out=len(node.get("outgoing",[])); node["outgoing"]=[x for x in node.get("outgoing",[]) if int(x) not in removed_ids]
+    old_in=len(node.get("incoming",[])); node["incoming"]=[x for x in node.get("incoming",[]) if int(x) not in removed_ids]
+    weights=node.setdefault("weights",{})
+    for ident in removed_ids: weights.pop(str(ident),None)
+    if len(node["outgoing"])!=old_out or len(node["incoming"])!=old_in: changed=True
+   if changed: _atomic_json(path,{"nodes":nodes})
+  cross_path=DATA/"cross_links.json"; cross=_read(cross_path,{"links":[]})
+  cross["links"]=[x for x in cross.get("links",[]) if int(x.get("from",-1)) not in removed_ids and int(x.get("to",-1)) not in removed_ids]
+  _atomic_json(cross_path,cross)
  if auto and max_research>0:
   q=_load_queue()
   for item in list(q["pending"])[:max_research]:
