@@ -140,7 +140,9 @@ class CommandEngine:
             return "Vocabulary data file: v2/data/vocab_corpus.txt. Edit it externally, then run train."
 
         if low.startswith("vocab add "):
-            text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True); p.open("a",encoding="utf-8").write(text+"\n")
+            text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True)
+            with p.open("a",encoding="utf-8") as handle: handle.write(text+"\n")
+            result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
             result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
         if low=="vocab paste": return "__PASTE_VOCAB__"
         if low in ("/ingest","ingest"): return "__PASTE_INGEST__"
@@ -166,7 +168,7 @@ class CommandEngine:
             if not corrected: return "Provide the corrected answer after the word correct."
             p=DATA/"training_pairs.jsonl"; p.parent.mkdir(parents=True,exist_ok=True)
             with p.open("a",encoding="utf-8") as handle:
-                handle.write(json.dumps({"q":self.last_question,"a":corrected},ensure_ascii=False)+"\\n")
+                handle.write(json.dumps({"q":self.last_question,"a":corrected},ensure_ascii=False)+"\n")
             ingest(self.last_question+" "+corrected)
             neural_train(self.last_question+" "+corrected,source="correction")
             self.last_answer=corrected
