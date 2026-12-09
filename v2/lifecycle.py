@@ -19,10 +19,13 @@ def maintain(auto=False,max_research=1,decay=0.995,prune_after_days=30):
   branch=str(path.parent.relative_to(VOCAB)); data=_read(path,{"nodes":{}}); nodes=data.get("nodes",{}); changed=False
   for word,node in list(nodes.items()):
    weights=node.setdefault("weights",{})
-   for target,value in list(weights.items()):
-    new=max(0.0,float(value)*decay)
-    if new<0.01: del weights[target]; stats["decayed_edges"]+=1; changed=True
-    elif round(new,6)!=round(float(value),6): weights[target]=round(new,6); stats["decayed_edges"]+=1; changed=True
+   last_used=float(node.get("last_used",0.0))
+   eligible_decay=(int(node.get("use_count",0))==0 or now-last_used>prune_after_days*86400)
+   if eligible_decay:
+    for target,value in list(weights.items()):
+     new=max(0.0,float(value)*decay)
+     if new<0.01: del weights[target]; stats["decayed_edges"]+=1; changed=True
+     elif round(new,6)!=round(float(value),6): weights[target]=round(new,6); stats["decayed_edges"]+=1; changed=True
    strength=max((float(x) for x in weights.values()),default=0.0)
    created=float(node.get("created_at",now)); unused=int(node.get("use_count",0))==0
    if unused and now-created>=prune_after_days*86400 and strength<0.03:
