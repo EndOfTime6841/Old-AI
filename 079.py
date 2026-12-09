@@ -8,7 +8,7 @@ PACKAGE_DIR=ROOT/"v2"
 REPOSITORY="EndOfTime6841/Old-AI"
 BOOTSTRAP_REF="v2"
 RAW_BASE=f"https://raw.githubusercontent.com/{REPOSITORY}/{BOOTSTRAP_REF}/v2"
-STARTER_FILES=("__init__.py","__main__.py","vocabboot.py","network.py","connections.py","ingest.py","routing.py","runtime.py","neural.py","learning.py","selftalk.py","commands.py")
+STARTER_FILES=("__init__.py","__main__.py","vocabboot.py","network.py","connections.py","ingest.py","routing.py","runtime.py","neural.py","learning.py","selftalk.py","commands.py","lifecycle.py")
 def check_starters():
  return [PACKAGE_DIR/name for name in STARTER_FILES if not (PACKAGE_DIR/name).exists()]
 def download_missing(paths):
