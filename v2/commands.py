@@ -121,7 +121,7 @@ class CommandEngine:
                 try: item=json.loads(line)
                 except ValueError: continue
                 if word not in item.get("text","").lower(): rows.append(item)
-            p.write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in rows),encoding="utf-8")
+            p.write_text("".join(json.dumps(x,ensure_ascii=False)+"\n" for x in rows),encoding="utf-8")
             return f"Removed knowledge records containing {word!r}; graph/neural history is retained for audit."
         if low.startswith("unteach "):
             needle=low[8:].strip()
@@ -133,7 +133,7 @@ class CommandEngine:
                 except ValueError: continue
                 if needle in (item.get("q","")+" "+item.get("a","")).lower(): removed+=1
                 else: kept.append(item)
-            p.write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in kept),encoding="utf-8")
+            p.write_text("".join(json.dumps(x,ensure_ascii=False)+"\n" for x in kept),encoding="utf-8")
             return f"Removed {removed} matching training pair(s). Neural and graph weights are retained for audit."
         if low=="train":
             corpus=DATA/"vocab_corpus.txt"; text=corpus.read_text(encoding="utf-8") if corpus.exists() else ""
@@ -155,6 +155,10 @@ class CommandEngine:
             return f"Goal added with ID {item['id']}."
         if low=="goals":
             data=_json(DATA/"goals.json",{"goals":[]}); return "\n".join(f"{x['id']}. [{'x' if x['done'] else ' '}] {x['title']}" for x in data["goals"]) or "No goals."
+        if low=="goal next":
+            data=_json(DATA/"goals.json",{"goals":[]})
+            item=next((x for x in data["goals"] if not x["done"]),None)
+            return f"Next goal: {item['id']}. {item['title']}" if item else "No pending goals."
         if low.startswith("goal done "):
             try: ident=int(low[10:])
             except ValueError: return "Use goal done ID."
@@ -171,7 +175,7 @@ class CommandEngine:
             if low.startswith("pyvoc fetch "):
                 try:
                     text,size,url=fetch_text(msg[12:].strip())
-                    with p.open("a",encoding="utf-8") as f: f.write(json.dumps({"source":url,"text":text[:200000]},ensure_ascii=False)+"\\n")
+                    with p.open("a",encoding="utf-8") as f: f.write(json.dumps({"source":url,"text":text[:200000]},ensure_ascii=False)+"\n")
                     return f"Stored {size:,} bytes of Python reference text from {url}; content is not executed."
                 except Exception as e: return f"Python corpus fetch failed: {type(e).__name__}: {e}"
             if low=="pyvoc paste": return "__PASTE_PYVOC__"
