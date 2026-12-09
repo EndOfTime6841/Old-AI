@@ -15,7 +15,7 @@ def main():
     sub.add_parser("boot", help="generate all empty database files")
     add = sub.add_parser("ingest", help="learn associations from plain text")
     add.add_argument("file", nargs="?")
-    add.add_argument("--branch", default="vocabulary_conversations")
+    add.add_argument("--branch", default="vocabulary_conversations")\n    add.add_argument("--paste", action="store_true", help="paste text and finish with END")
     connect = sub.add_parser("connect", help="discover cross-branch connections")
     connect.add_argument("--cross-branch", action="store_true")
     activate = sub.add_parser("activate", help="activate a small part of the network")
