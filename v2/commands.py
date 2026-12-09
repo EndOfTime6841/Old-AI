@@ -78,7 +78,14 @@ class CommandEngine:
             return "Use 'learn wiki TOPIC' or 'learn HTTPS_URL'. For web learning, use a public HTTPS page URL."
         if low=="vocab":
             p=DATA/"vocab_corpus.txt"; txt=p.read_text(encoding="utf-8") if p.exists() else ""
-            return f"Vocabulary corpus: {len(tokenize(txt))} tokens. Use vocab add/paste/fetch/wiki."
+            return f"Vocabulary corpus: {len(tokenize(txt))} tokens. Use vocab add/paste/fetch/wiki."\n        if low=="vocab clear":
+            p=DATA/"vocab_corpus.txt"
+            if p.exists(): shutil.copy2(p,p.with_suffix(".txt.bak"))
+            p.write_text("",encoding="utf-8")
+            return "Vocabulary corpus cleared; a backup was kept if a corpus existed."
+        if low=="edit vocab":
+            return "Vocabulary data file: v2/data/vocab_corpus.txt. Edit it externally, then run train."
+
         if low.startswith("vocab add "):
             text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True); p.open("a",encoding="utf-8").write(text+"\n")
             result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
@@ -114,8 +121,20 @@ class CommandEngine:
                 try: item=json.loads(line)
                 except ValueError: continue
                 if word not in item.get("text","").lower(): rows.append(item)
-            _save(p,rows) if rows else p.write_text("",encoding="utf-8")
+            p.write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in rows),encoding="utf-8")
             return f"Removed knowledge records containing {word!r}; graph/neural history is retained for audit."
+        if low.startswith("unteach "):
+            needle=low[8:].strip()
+            p=DATA/"training_pairs.jsonl"
+            if not p.exists(): return "No training pairs exist."
+            kept=[]; removed=0
+            for line in p.read_text(encoding="utf-8").splitlines():
+                try: item=json.loads(line)
+                except ValueError: continue
+                if needle in (item.get("q","")+" "+item.get("a","")).lower(): removed+=1
+                else: kept.append(item)
+            p.write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in kept),encoding="utf-8")
+            return f"Removed {removed} matching training pair(s). Neural and graph weights are retained for audit."
         if low=="train":
             corpus=DATA/"vocab_corpus.txt"; text=corpus.read_text(encoding="utf-8") if corpus.exists() else ""
             if text: ingest(text); neural_train(text,source="manual-train")
@@ -146,8 +165,17 @@ class CommandEngine:
         if low=="auto on" or low=="auto off":
             self.config["auto"]=low.endswith("on"); _save(DATA/"config.json",self.config); return "Auto mode "+("ON" if self.config["auto"] else "OFF")+"."
         if low.startswith("pyvoc"):
-            if low=="pyvoc list": return "Python corpus is stored in v2/data/pyvoc.jsonl; entries are reference notes and are not executed."
-            return "Use pyvoc list. Fetch/paste support is scheduled for the Python-corpus migration."
+            p=DATA/"pyvoc.jsonl"
+            if low=="pyvoc list":
+                return p.read_text(encoding="utf-8")[-8000:] if p.exists() and p.stat().st_size else "Python corpus is empty."
+            if low.startswith("pyvoc fetch "):
+                try:
+                    text,size,url=fetch_text(msg[12:].strip())
+                    with p.open("a",encoding="utf-8") as f: f.write(json.dumps({"source":url,"text":text[:200000]},ensure_ascii=False)+"\\n")
+                    return f"Stored {size:,} bytes of Python reference text from {url}; content is not executed."
+                except Exception as e: return f"Python corpus fetch failed: {type(e).__name__}: {e}"
+            if low=="pyvoc paste": return "__PASTE_PYVOC__"
+            return "Use pyvoc list | pyvoc paste | pyvoc fetch HTTPS_URL."
         if low.startswith("lab"):
             arg=low[3:].strip(); lab=DATA/"lab"; lab.mkdir(parents=True,exist_ok=True)
             if arg in ("","files","list"): return "\n".join(p.name for p in lab.iterdir()) or "Lab is empty."

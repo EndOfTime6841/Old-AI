@@ -20,6 +20,21 @@ def run() -> None:
         if not line: continue
         try: result=engine.dispatch(line)
         except Exception as exc: result=f"[079] Command failed: {type(exc).__name__}: {exc}"
+        if result in ("__PASTE_PYVOC__",):
+            print("Paste Python reference text. Enter END on its own line.")
+            lines=[]
+            while True:
+                try: item=input()
+                except (EOFError,KeyboardInterrupt): break
+                if item.strip()=="END": break
+                lines.append(item)
+            from .vocabboot import DATA
+            import json
+            path=DATA/"pyvoc.jsonl"
+            with path.open("a",encoding="utf-8") as handle:
+                handle.write(json.dumps({"source":"manual-paste","text":"\\n".join(lines)[:200000]},ensure_ascii=False)+"\\n")
+            print("079: Stored reference text; it is not executed.")
+            continue
         if result=="__EXIT__":
             print("SCP-079 OFFLINE"); break
         if result: print("079:",result)
