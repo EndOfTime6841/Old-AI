@@ -58,18 +58,18 @@ class CommandEngine:
             self.last_answer=result
         return result
     def help(self):
-        return ("079-Tree commands:\\n"
-        "learn TOPIC | learn wiki TOPIC[, TOPIC2] | learn HTTPS_URL | web search QUERY | source\\n"
-        "vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC | vocab clear | edit vocab\\n"
-        "teach QUESTION | ANSWER | correct ANSWER | knowledge | forget WORD | unteach WORD | train\\n"
-        "evolve [1..100] | maintain | curiosity [status/run] | neural | history | clear history | context | stats | syntax\\n"
-        "self talk on/off/status/now | self talk interval 8..30 | /stop\\n"
-        "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status\\n"
-        "auto on/off | auto edit on/off | direct on/off | reward +/-N | log | learn command NAME | TEMPLATE | DESCRIPTION\\n"
-        "lab on/off/files/inspect/results/read FILE/review/do TASK | candidate test | candidate upgrade confirm HASH\\n"
-        "pyvoc list/paste/fetch HTTPS_URL | shell pwd/ls/cat/mkdir/copy/move/delete | self help/status/inspect/backup/test/patch/restore\\n"
-        "open seed text | open knowledge | edit seed text | edit 079.py | list files | where am I | disk space | read FILE\\n"
-        "/079-thought | /help | /exit\\n"
+        return ("079-Tree commands:\n"
+        "learn TOPIC | learn wiki TOPIC[, TOPIC2] | learn HTTPS_URL | web search QUERY | source\n"
+        "vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC | vocab clear | edit vocab\n"
+        "teach QUESTION | ANSWER | correct ANSWER | knowledge | forget WORD | unteach WORD | train\n"
+        "evolve [1..100] | maintain | curiosity [status/run] | neural | history | clear history | context | stats | syntax\n"
+        "self talk on/off/status/now | self talk interval 8..30 | /stop\n"
+        "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status\n"
+        "auto on/off | auto edit on/off | direct on/off | reward +/-N | log | learn command NAME | TEMPLATE | DESCRIPTION\n"
+        "lab on/off/files/inspect/results/read FILE/review/do TASK | candidate test | candidate upgrade confirm HASH\n"
+        "pyvoc list/paste/fetch HTTPS_URL | shell pwd/ls/cat/mkdir/copy/move/delete | self help/status/inspect/backup/test/patch/restore\n"
+        "open seed text | open knowledge | edit seed text | edit 079.py | list files | where am I | disk space | read FILE\n"
+        "/079-thought | /help | /exit\n"
         "Safety: shell is a confined data-file tool; downloaded code is never executed; active runtime files are not self-modified.")
     def _dispatch(self, raw):
         msg=raw.strip()
