@@ -8,6 +8,7 @@ from .ingest import ingest
 from .neural import train as neural_train, activate as neural_activate, status as neural_status
 from .learning import learn_url, learn_wikipedia, fetch_text
 from .connections import discover_cross_branch
+from .lifecycle import maintain, curiosity_status, evolve as evolve_model
 
 def _json(path, default):
     try: return json.loads(path.read_text(encoding="utf-8"))
@@ -140,10 +141,6 @@ class CommandEngine:
             corpus=DATA/"vocab_corpus.txt"; text=corpus.read_text(encoding="utf-8") if corpus.exists() else ""
             if text: ingest(text); neural_train(text,source="manual-train")
             return f"Training pass complete. Neural: {neural_status()['examples']} examples."
-        if low.startswith("evolve"):
-            m=re.fullmatch(r"evolve(?:\s+(\d+))?",low); n=int(m.group(1) or 1) if m else 0
-            if not 1<=n<=100: return "Use evolve [1..100]."
-            return f"Completed {n} bounded evaluation pass(es). No source code was modified."
         if low=="history": return "\n".join(f"{i+1}. {x}" for i,x in enumerate(self.history[-50:])) or "No recent history."
         if low=="clear history": self.history.clear(); return "In-memory conversation history cleared."
         if low=="context": return f"Current branch: {getattr(self,'branch','vocabulary_conversations')}\nNetwork: {self.net.stats()}\nNeural: {neural_status()}"
@@ -168,7 +165,23 @@ class CommandEngine:
                 if x["id"]==ident: x["done"]=True; found=True
             _save(p,data); return "Goal marked done." if found else "Goal ID not found."
         if low=="auto on" or low=="auto off":
-            self.config["auto"]=low.endswith("on"); _save(DATA/"config.json",self.config); return "Auto mode "+("ON" if self.config["auto"] else "OFF")+"."
+            self.config["auto"]=low.endswith("on"); _save(DATA/"config.json",self.config)
+            if self.config["auto"]:
+                return "Auto learning ON. "+str(maintain(auto=True,max_research=1))
+            return "Auto learning OFF; automatic Wikipedia research is disabled."
+        if low in ("maintain","compress"):
+            return "Maintenance: "+str(maintain(auto=self.config.get("auto",False),max_research=1))
+        if low in ("curiosity","curiosity status"):
+            return "Curiosity queue: "+str(curiosity_status())
+        if low=="curiosity run":
+            return "Curiosity research: "+str(maintain(auto=True,max_research=3))
+        if low in ("benchmark","evolve"):
+            return "Evolution report: "+json.dumps(evolve_model(1),indent=2)
+        if low.startswith("evolve "):
+            try: count=int(low.split()[1])
+            except (ValueError,IndexError): return "Use evolve [1..100]."
+            if not 1<=count<=100: return "Use evolve [1..100]."
+            return "Evolution report: "+json.dumps(evolve_model(count),indent=2)
         if low.startswith("pyvoc"):
             p=DATA/"pyvoc.jsonl"
             if low=="pyvoc list":
