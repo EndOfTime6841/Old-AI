@@ -81,6 +81,18 @@ class CommandPortTests(unittest.TestCase):
         self.assertTrue((DATA / "releases" / ("candidate-" + digest[:12] + ".py")).is_file())
         self.assertIn("backup created", self.engine.dispatch("self backup").lower())
 
+    def test_confirmed_restore_and_self_inspection(self):
+        target = DATA / "restore-check.txt"
+        target.write_text("original", encoding="utf-8")
+        self.assertIn("backup created", self.engine.dispatch("self backup").lower())
+        backups = sorted((DATA / "backups").glob("*.zip"))
+        self.assertTrue(backups)
+        target.write_text("changed", encoding="utf-8")
+        restored = self.engine.dispatch("self restore confirm " + backups[-1].name)
+        self.assertIn("Data restored", restored)
+        self.assertEqual(target.read_text(encoding="utf-8"), "original")
+        self.assertIn("syntax OK", self.engine.dispatch("self test"))
+
     def test_lab_patch_and_confined_shell(self):
         lab = DATA / "lab"
         lab.mkdir(parents=True, exist_ok=True)
@@ -117,6 +129,9 @@ class CommandPortTests(unittest.TestCase):
         self.assertIn("Lab", self.engine.dispatch("lab inspect"))
         self.assertIn('"graph"', self.engine.dispatch("self status"))
         self.assertIn("Unknown command", self.engine.dispatch("/not-a-command"))
+        self.assertIn("Use evolve [1..100]", self.engine.dispatch("/evolve 0"))
+        self.assertIn("between 8 and 30", self.engine.dispatch("self talk interval 7"))
+        self.assertIn("8 seconds", self.engine.dispatch("self talk interval 8"))
 
 if __name__ == "__main__":
     unittest.main()
