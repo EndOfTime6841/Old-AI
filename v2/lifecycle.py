@@ -31,7 +31,7 @@ def maintain(auto=False,max_research=1,decay=0.995,prune_after_days=30):
    created=float(node.get("created_at",now)); unused=int(node.get("use_count",0))==0
    if unused and now-created>=prune_after_days*86400 and strength<0.03:
     ARCHIVE.parent.mkdir(parents=True,exist_ok=True)
-    with ARCHIVE.open("a",encoding="utf-8") as out: out.write(json.dumps({"branch":branch,"node":node,"archived_at":now},ensure_ascii=False)+"\\n")
+    with ARCHIVE.open("a",encoding="utf-8") as out: out.write(json.dumps({"branch":branch,"node":node,"archived_at":now},ensure_ascii=False)+"\n")
     removed_ids.add(int(node.get("id",-1)))
     del nodes[word]; stats["archived_nodes"]+=1; changed=True; continue
    if strength<0.12 and (unused or int(node.get("use_count",0))<3):
