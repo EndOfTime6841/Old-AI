@@ -110,12 +110,17 @@ class CommandEngine:
             self.templates[payload[0].strip().lower()]={"template":payload[1].strip(),"description":payload[2].strip(),"executable":False}
             _save(DATA/"command_templates.json",self.templates); return "Command template stored. Templates do not become executable handlers."
         if low.startswith("learn wiki ") or low.startswith("vocab wiki "):
-            topic=msg.split(None,2)[2].strip()
-            try:
-                result=learn_wikipedia(topic,to_vocab=low.startswith("vocab"))
-                neural_train(topic+" "+str(result),source="wikipedia")
-                return f"Learned {result['title']}: {result['sentences_added']} new knowledge sentences; graph and neural branch updated."
-            except Exception as e: return f"Wikipedia learning failed: {type(e).__name__}: {e}"
+            topics=[x.strip() for x in msg.split(None,2)[2].split(",") if x.strip()][:10]
+            if not topics: return "Provide at least one Wikipedia topic."
+            results=[]
+            for topic in topics:
+                try:
+                    result=learn_wikipedia(topic,to_vocab=low.startswith("vocab"))
+                    neural_train(topic+" "+str(result),source="wikipedia")
+                    results.append(f"Learned {result['title']}: {result['sentences_added']} new knowledge sentences.")
+                except Exception as e:
+                    results.append(f"{topic}: Wikipedia learning failed: {type(e).__name__}: {e}")
+            return "\\n".join(results)
         if low.startswith("learn "):
             topic=msg[6:].strip()
             if topic.startswith(("https://","http://")):
