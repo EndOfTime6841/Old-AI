@@ -353,6 +353,15 @@ def _votes(engine, arg):
     _write(DATA / "votes.json", data)
     return f"Recorded feedback {amount:+d} for the previous answer."
 
+def _create_backup():
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    target = BACKUPS / time.strftime("data-%Y%m%d-%H%M%S.zip")
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in DATA.rglob("*"):
+            if path.is_file() and BACKUPS not in path.parents:
+                archive.write(path, path.relative_to(DATA))
+    return target
+
 def _self_command(engine, arg):
     low = arg.strip().lower()
     if low in ("", "help"):
@@ -380,12 +389,7 @@ def _self_command(engine, arg):
                     checks.append(f"{name}: FAILED ({type(exc).__name__}: {exc})")
             return "\n".join(checks)
         if low == "backup":
-            BACKUPS.mkdir(parents=True, exist_ok=True)
-            target = BACKUPS / time.strftime("data-%Y%m%d-%H%M%S.zip")
-            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-                for p in DATA.rglob("*"):
-                    if p.is_file() and BACKUPS not in p.parents:
-                        archive.write(p, p.relative_to(DATA))
+            target = _create_backup()
             return f"Data backup created: {target.relative_to(DATA)}"
     if low.startswith("set "):
         parts = arg.split(None, 2)
@@ -398,11 +402,57 @@ def _self_command(engine, arg):
         _write(DATA / "config.json", engine.config)
         return f"Setting {key} saved as {engine.config[key]}."
     if low.startswith("patch "):
-        return "Use self patch FILE | OLD TEXT | NEW TEXT. Patches are restricted to files inside v2/data/lab."
-    if low.startswith("restore"):
-        return "Restore is intentionally manual: extract a selected backup into v2/data after reviewing it. Active Python files are never overwritten."
+        payload = arg[6:].split("|", 2)
+        if len(payload) != 3 or not all(x.strip() for x in payload):
+            return "Use: self patch FILE | OLD TEXT | NEW TEXT"
+        try:
+            target = _safe_data_path("lab/" + payload[0].strip())
+            if not target.is_file():
+                return "Lab target not found."
+            original = target.read_text(encoding="utf-8")
+            if payload[1] not in original:
+                return "Patch not applied: OLD TEXT was not found."
+            updated = original.replace(payload[1], payload[2], 1)
+            if target.suffix == ".py":
+                compile(updated, str(target), "exec")
+            shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
+            tmp = target.with_suffix(target.suffix + ".tmp")
+            tmp.write_text(updated, encoding="utf-8")
+            tmp.replace(target)
+            _log("SELF_PATCH", f"patched lab-only file {target.name}")
+            return f"Patch applied to lab/{target.name}; a .bak copy was saved. Active runtime files are untouched."
+        except (OSError, SyntaxError, ValueError) as exc:
+            return f"Patch rejected: {type(exc).__name__}: {exc}"
+    if low == "restore" or low.startswith("restore "):
+        parts = arg.split(None, 2)
+        if len(parts) == 1:
+            backups = sorted(p.name for p in BACKUPS.glob("*.zip"))
+            return "Backups:\n" + ("\n".join(backups) if backups else "(none)") + "\nUse self restore confirm FILENAME."
+        if len(parts) != 3 or parts[1].lower() != "confirm":
+            return "Use: self restore confirm BACKUP.zip"
+        name = Path(parts[2]).name
+        backup = BACKUPS / name
+        if not backup.is_file() or backup.suffix != ".zip":
+            return "Backup not found."
+        try:
+            with zipfile.ZipFile(backup) as archive:
+                members = archive.namelist()
+                for member in members:
+                    dest = (DATA / member).resolve()
+                    if dest != DATA.resolve() and DATA.resolve() not in dest.parents:
+                        raise ValueError("archive contains an unsafe path")
+                _create_backup()
+                archive.extractall(DATA)
+            _log("SELF_RESTORE", f"restored data backup {name}")
+            return f"Data restored from {name}. Active Python source files were not changed."
+        except Exception as exc:
+            return f"Restore failed: {type(exc).__name__}: {exc}"
     if low.startswith("edit "):
-        return "Self-edit opens no active executable files. Create v2/data/lab/079_candidate.py and use candidate test instead."
+        LAB.mkdir(parents=True, exist_ok=True)
+        candidate = LAB / "079_candidate.py"
+        if not candidate.exists():
+            candidate.write_text('"""079-Tree lab candidate. Edit and test; this is not active code."""\n', encoding="utf-8")
+        return f"Lab candidate ready at {candidate}. Edit it externally, then run candidate test."
     return "Unknown self command. Use self help."
 
 def _shell(arg):
