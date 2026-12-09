@@ -102,8 +102,6 @@ class CommandEngine:
             return "Use self talk on/off/status/now or self talk interval 8..30."
         legacy_result=dispatch_legacy(self,msg)
         if legacy_result is not None: return legacy_result
-        if was_slash:
-            return "Unknown command: /" + (msg.split()[0] if msg.split() else "") + ". Type /help."
         if low.startswith("learn command "):
             payload=msg[14:].split("|")
             if len(payload)!=3 or not all(x.strip() for x in payload): return "Use: learn command NAME | TEMPLATE | DESCRIPTION"
@@ -269,7 +267,9 @@ class CommandEngine:
                 value=eval(compile(tree,"<079-math>","eval"),{"__builtins__":{}},{})
                 return str(value)
             except Exception: return "Expression rejected or invalid."
-        if low.startswith("/"): return "Unknown command. Type /help."
+        if was_slash:
+            name=raw.strip()[1:].split()[0] if raw.strip()[1:].split() else ""
+            return "Unknown command: /" + name + ". Type /help."
         if not low.startswith(("what ","who ","why ","how ","where ","when ","explain ","define ")):
             pass
         self.last_question=msg
