@@ -143,7 +143,6 @@ class CommandEngine:
             text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True)
             with p.open("a",encoding="utf-8") as handle: handle.write(text+"\n")
             result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
-            result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
         if low=="vocab paste": return "__PASTE_VOCAB__"
         if low in ("/ingest","ingest"): return "__PASTE_INGEST__"
         if low.startswith("vocab fetch "):
