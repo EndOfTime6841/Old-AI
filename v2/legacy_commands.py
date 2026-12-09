@@ -711,59 +711,53 @@ def _shell(arg):
 def _make(arg):
     prompt = arg.strip()
     if not prompt:
-        return "Use make PROMPT. Examples: print the text 'hello' once; print integers from 1 to 5."
-    source = None
-    m = re.search(r"""print (?:the text )?["'](.+?)["'](?: once)?$""", prompt, re.I)
-    if m:
-        source = "print(" + repr(m.group(1)) + ")\n"
-    if source is None:
-        m = re.search(r"""print (?:integers|numbers) from (-?\d+) to (-?\d+)(?: inclusive)?$""", prompt, re.I)
-        if m:
-            first, last = map(int, m.groups())
-            if abs(last-first) > 999:
-                return "MAKE FAILED: range is limited to 1,000 values."
-            step = 1 if last >= first else -1
-            source = f"for number in range({first}, {last + step}, {step}):\n    print(number)\n"
-    if source is None:
-        m = re.search(r"""print ["'](.+?)["'] (\d+) times$""", prompt, re.I)
-        if m:
-            count = int(m.group(2))
-            if not 1 <= count <= 1000:
-                return "MAKE FAILED: repeat count must be 1..1000."
-            source = f"for _ in range({count}):\n    print({m.group(1)!r})\n"
-    if source is None:
-        m = re.search(r"""factorial of (\d+)$""", prompt, re.I)
-        if m:
-            value = int(m.group(1))
-            if value > 100:
-                return "MAKE FAILED: factorial input is limited to 100."
-            source = f"result = 1\nfor factor in range(2, {value + 1}):\n    result *= factor\nprint(result)\n"
-    if source is None:
-        return "MAKE FAILED: no supported code template matched. Supported: print text, bounded integer ranges, repeats, and factorial."
+        return ("Use make PROMPT. Supported: print text, variables, conditions, bounded loops, "
+                "sums, multiple counting, factorial, and numeric expressions.")
+    source = _generate_python(prompt)
+    if source:
+        try:
+            compile(source, "079_make.py", "exec")
+        except SyntaxError as exc:
+            return f"MAKE FAILED: generated syntax error on line {exc.lineno}: {exc.msg}"
+        LAB.mkdir(parents=True, exist_ok=True)
+        target = LAB / "079_make.py"
+        target.write_text(source, encoding="utf-8")
+        try:
+            result = subprocess.run(
+                [sys.executable, str(target)], cwd=str(LAB), capture_output=True,
+                text=True, timeout=3, check=False,
+                env={"PATH": os.environ.get("PATH", ""), "HOME": str(LAB),
+                     "TMPDIR": str(LAB), "PYTHONIOENCODING": "utf-8"},
+            )
+        except subprocess.TimeoutExpired:
+            return f"MAKE FAILED: generated procedure exceeded 3 seconds. Saved at {target}."
+        except OSError as exc:
+            return f"MAKE FAILED: {type(exc).__name__}: {exc}"
+        output = result.stdout[:4000] or "(no standard output)"
+        error = (result.stderr or "")[-1200:]
+        _log("MAKE", f"exit={result.returncode} file={target.name}")
+        return (f"MAKE {'COMPLETE' if result.returncode == 0 else 'FINISHED WITH ERRORS'}.\n"
+                f"Saved: {target}\nExit code: {result.returncode}\nGenerated code:\n{source}\n"
+                f"Output:\n{output}" + (f"\nErrors:\n{error}" if error else ""))
+    # The fallback calculator accepts numeric ASTs only.
     try:
-        compile(source, "079_make.py", "exec")
-    except SyntaxError as exc:
-        return f"MAKE FAILED: generated syntax error on line {exc.lineno}: {exc.msg}"
-    LAB.mkdir(parents=True, exist_ok=True)
-    target = LAB / "079_make.py"
-    target.write_text(source, encoding="utf-8")
-    try:
-        result = subprocess.run(
-            [sys.executable, str(target)], cwd=str(LAB), capture_output=True,
-            text=True, timeout=3, check=False,
-            env={"PATH": os.environ.get("PATH", ""), "HOME": str(LAB),
-                 "TMPDIR": str(LAB), "PYTHONIOENCODING": "utf-8"},
-        )
-    except subprocess.TimeoutExpired:
-        return f"MAKE FAILED: generated program exceeded 3 seconds. Saved at {target}."
-    except OSError as exc:
-        return f"MAKE FAILED: {type(exc).__name__}: {exc}"
-    output = result.stdout[:4000] or "(no standard output)"
-    error = (result.stderr or "")[-1200:]
-    _log("MAKE", f"exit={result.returncode} file={target.name}")
-    return (f"MAKE {'COMPLETE' if result.returncode == 0 else 'FINISHED WITH ERRORS'}.\n"
-            f"Saved: {target}\nExit code: {result.returncode}\nGenerated code:\n{source}\n"
-            f"Output:\n{output}" + (f"\nErrors:\n{error}" if error else ""))
+        tree = ast.parse(prompt, mode="eval")
+        allowed = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult, ast.Div,
+                   ast.FloorDiv, ast.Mod, ast.Pow, ast.UAdd, ast.USub, ast.Load)
+        if any(not isinstance(n, allowed) for n in ast.walk(tree)):
+            raise ValueError("unsupported syntax")
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and (isinstance(node.value, bool) or not isinstance(node.value, (int, float))):
+                raise ValueError("only numeric constants are accepted")
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+                if not isinstance(node.right, ast.Constant) or abs(node.right.value) > 12:
+                    raise ValueError("exponent is too large")
+        value = eval(compile(tree, "<079-math>", "eval"), {"__builtins__": {}}, {})
+        if isinstance(value, float) and not abs(value) < 1e100:
+            return "Result rejected: numeric magnitude is too large."
+        return str(value)
+    except Exception as exc:
+        return f"MAKE FAILED: no supported template or safe arithmetic expression ({type(exc).__name__}: {exc})."
 
 def _plain_english(engine, message):
     low = message.strip().lower()
