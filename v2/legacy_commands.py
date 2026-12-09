@@ -557,6 +557,8 @@ def dispatch_legacy(engine, message: str):
     low = raw.lower()
     if not raw:
         return ""
+    if low in ("ingest", "/ingest"):
+        return "__PASTE_INGEST__"
     if low in ("help", "/help"):
         return None  # primary help is maintained by CommandEngine
     if low.startswith("make "):
