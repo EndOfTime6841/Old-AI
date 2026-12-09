@@ -1,7 +1,0 @@
-{
-  "model_type": "word_ngram",
-  "order": 2,
-  "tokens": 1038,
-  "vocab_tokens": 5758,
-  "trained_at": 1796468809.114489
-}
