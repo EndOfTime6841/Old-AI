@@ -122,7 +122,8 @@ class AssociativeNetwork:
                 source_nodes[source.lower()]["outgoing"].append(target_id)
             if source_id not in target_nodes[target.lower()]["incoming"]:
                 target_nodes[target.lower()]["incoming"].append(source_id)
-            source_nodes[source.lower()].setdefault("weights", {})[str(target_id)] = float(weight)
+            source_weights = source_nodes[source.lower()].setdefault("weights", {})
+            source_weights[str(target_id)] = max(float(source_weights.get(str(target_id), 0.0)), float(weight))
             self._save_nodes(branch, source_nodes)
             self._save_nodes(target_branch, target_nodes)
         if branch != target_branch:

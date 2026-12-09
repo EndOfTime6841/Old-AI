@@ -51,7 +51,10 @@ class CommandEngine:
             if arg=="status": return f"Self-talk {'ON' if self.talk.enabled else 'OFF'}; interval {self.talk.interval}s."
             if arg=="now": return f"Neural status: {neural_status()}"
             if arg.startswith("interval "):
-                try: return f"Self-talk interval set to {self.talk.set_interval(arg[9:])} seconds."
+                try:
+                    self.config["self_talk_interval"] = self.talk.set_interval(arg[9:])
+                    _save(DATA/"config.json", self.config)
+                    return f"Self-talk interval set to {self.talk.interval} seconds (saved)."
                 except (ValueError,TypeError) as e: return str(e)
             return "Use self talk on/off/status/now or self talk interval 8..30."
         if low.startswith("learn command "):
