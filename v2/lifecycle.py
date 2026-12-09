@@ -4,6 +4,7 @@ import json, time
 from .vocabboot import DATA, VOCAB, bootstrap
 from .network import _read, _atomic_json
 from .learning import learn_wikipedia
+from .network import AssociativeNetwork, tokenize
 ARCHIVE=DATA/"archive"/"nodes.jsonl"
 QUEUE=DATA/"curiosity.json"
 def _load_queue(): return _read(QUEUE,{"pending":[],"researched":[]})
@@ -71,8 +72,20 @@ def _metrics():
  graph_bytes=sum(p.stat().st_size for p in _files())
  return {"nodes":nodes,"edges":edges,"total_activations":used,"graph_bytes":graph_bytes,"neural_bytes":size,
          "knowledge_per_neural_kb":round(nodes/(size/1024),3) if size else 0}
+def _activation_benchmark():
+ seeds=[]
+ for path in _files():
+  data=_read(path,{"nodes":{}})
+  seeds.extend(list(data.get("nodes",{}).keys())[:5])
+  if len(seeds)>=20: break
+ if not seeds: return None
+ start=time.perf_counter()
+ AssociativeNetwork().activate(seeds[:20],"vocabulary_conversations",max_nodes=40,max_depth=2)
+ return round((time.perf_counter()-start)*1000,3)
 def evolve(passes=1):
- passes=max(1,min(100,int(passes))); before=_metrics(); results=[]
+ passes=max(1,min(100,int(passes))); before=_metrics(); before_ms=_activation_benchmark(); results=[]
  for _ in range(passes): results.append(maintain(auto=False,max_research=0))
- return {"passes":passes,"before":before,"after":_metrics(),"maintenance":results,
-         "note":"Evolution optimizes graph hygiene and reports efficiency; it does not rewrite executable code or blindly alter neural weights."}
+ after=_metrics(); after_ms=_activation_benchmark()
+ return {"passes":passes,"before":before,"after":after,"activation_ms_before":before_ms,
+         "activation_ms_after":after_ms,"maintenance":results,
+         "note":"Evolution measures retrieval speed and knowledge density while compacting stale graph data. It does not rewrite executable code or blindly alter neural weights."}

@@ -45,5 +45,12 @@ def run() -> None:
             continue
         if result=="__EXIT__":
             print("SCP-079 OFFLINE"); break
+        if engine.config.get("auto"):
+            try:
+                from .lifecycle import maintain
+                maintenance=maintain(auto=True,max_research=1)
+                if maintenance.get("researched"): print("079 [auto-learning]:",maintenance)
+            except Exception as exc:
+                print("079 [auto-learning warning]:",type(exc).__name__,exc)
         if result: print("079:",result)
     talk.close()

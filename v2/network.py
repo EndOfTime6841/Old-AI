@@ -159,7 +159,9 @@ class AssociativeNetwork:
             cross_by_id.setdefault(int(link["from"]), []).append(link)
         while queue and len(visited) < max_nodes:
             word, branch, activation, depth = queue.pop(0)
-            nodes = branch_cache.setdefault(branch, self._load_nodes(branch))
+            if branch not in branch_cache:
+                branch_cache[branch] = self._load_nodes(branch)
+            nodes = branch_cache[branch]
             node = nodes.get(word)
             if not node or depth > max_depth:
                 continue
