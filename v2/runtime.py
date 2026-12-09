@@ -53,4 +53,5 @@ def run() -> None:
             except Exception as exc:
                 print("079 [auto-learning warning]:",type(exc).__name__,exc)
         if result: print("079:",result)
+    engine.stop_auto_goals()
     talk.close()
