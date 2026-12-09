@@ -591,7 +591,7 @@ def _self_command(engine, arg):
             return ACTIONS.read_text(encoding="utf-8", errors="replace")[-12000:] if ACTIONS.exists() else "Action log is empty."
         if low == "test":
             checks = []
-            for name in ("network.py", "commands.py", "runtime.py", "learning.py", "lifecycle.py"):
+            for name in ("network.py", "commands.py", "runtime.py", "learning.py", "lifecycle.py", "legacy_commands.py"):
                 path = Path(__file__).resolve().parent / name
                 try:
                     compile(path.read_text(encoding="utf-8"), str(path), "exec")
