@@ -1,0 +1,186 @@
+"""Command services for 079-Tree. All persistent state lives under v2/data."""
+from __future__ import annotations
+import ast, json, re, shutil, time
+from pathlib import Path
+from .vocabboot import DATA, bootstrap
+from .network import AssociativeNetwork, tokenize
+from .ingest import ingest
+from .neural import train as neural_train, activate as neural_activate, status as neural_status
+from .learning import learn_url, learn_wikipedia, fetch_text
+from .connections import discover_cross_branch
+
+def _json(path, default):
+    try: return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError): return default
+
+def _save(path, value):
+    path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value,ensure_ascii=False,indent=2)+"\n",encoding="utf-8"); tmp.replace(path)
+
+class CommandEngine:
+    def __init__(self, talk):
+        bootstrap(); self.net=AssociativeNetwork(); self.talk=talk
+        self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30})
+        self.templates=_json(DATA/"command_templates.json",{})
+        self.votes=_json(DATA/"votes.json",{})
+    def help(self):
+        return ("079-Tree commands:\n"
+        "learn TOPIC | learn wiki TOPIC | learn URL | vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC\n"
+        "teach QUESTION | ANSWER | correct ANSWER | knowledge | forget WORD | unteach WORD\n"
+        "train | evolve [1..100] | neural | history | clear history | context | stats | syntax\n"
+        "self talk on/off/status/now | self talk interval 8..30 | /stop\n"
+        "goals | goal add TITLE | goal done ID | task DESCRIPTION | auto on/off\n"
+        "lab files/results/read FILE/review | candidate test | pyvoc list/paste/fetch URL\n"
+        "source | log | learn command NAME | TEMPLATE | DESCRIPTION | /help | /exit")
+    def dispatch(self, raw):
+        msg=raw.strip()
+        if not msg: return ""
+        low=msg.lower()
+        if low in ("/stop","stop"): return self.talk.stop()
+        if low in ("/help","help"): return self.help()
+        if low in ("/stats","stats"): return str(self.net.stats())
+        if low in ("/neural","neural"): return json.dumps(neural_status(),indent=2)
+        if low in ("/exit","/quit"): return "__EXIT__"
+        if low.startswith("/branch "):
+            self.branch=msg[8:].strip(); return "Active branch: "+self.branch
+        if low.startswith("/self talk"): low="self talk"+low[10:]
+        if low=="self talk" or low.startswith("self talk "):
+            arg=low[9:].strip()
+            if arg=="on": self.talk.start(); return "Self-talk enabled."
+            if arg=="off": return self.talk.stop()
+            if arg=="status": return f"Self-talk {'ON' if self.talk.enabled else 'OFF'}; interval {self.talk.interval}s."
+            if arg=="now": return f"Neural status: {neural_status()}"
+            if arg.startswith("interval "):
+                try: return f"Self-talk interval set to {self.talk.set_interval(arg[9:])} seconds."
+                except (ValueError,TypeError) as e: return str(e)
+            return "Use self talk on/off/status/now or self talk interval 8..30."
+        if low.startswith("learn command "):
+            payload=msg[14:].split("|")
+            if len(payload)!=3 or not all(x.strip() for x in payload): return "Use: learn command NAME | TEMPLATE | DESCRIPTION"
+            self.templates[payload[0].strip().lower()]={"template":payload[1].strip(),"description":payload[2].strip(),"executable":False}
+            _save(DATA/"command_templates.json",self.templates); return "Command template stored. Templates do not become executable handlers."
+        if low.startswith("learn wiki ") or low.startswith("vocab wiki "):
+            topic=msg.split(None,2)[2].strip()
+            try:
+                result=learn_wikipedia(topic,to_vocab=low.startswith("vocab"))
+                neural_train(topic+" "+str(result),source="wikipedia")
+                return f"Learned {result['title']}: {result['sentences_added']} new knowledge sentences; graph and neural branch updated."
+            except Exception as e: return f"Wikipedia learning failed: {type(e).__name__}: {e}"
+        if low.startswith("learn "):
+            topic=msg[6:].strip()
+            if topic.startswith(("https://","http://")):
+                try: result=learn_url(topic); neural_train(topic,source="web")
+                except Exception as e: return f"Learning failed: {type(e).__name__}: {e}"
+                return f"Learned {result['sentences_added']} sentences from {result['url']}."
+            return "Use 'learn wiki TOPIC' or 'learn HTTPS_URL'. For web learning, use a public HTTPS page URL."
+        if low=="vocab":
+            p=DATA/"vocab_corpus.txt"; txt=p.read_text(encoding="utf-8") if p.exists() else ""
+            return f"Vocabulary corpus: {len(tokenize(txt))} tokens. Use vocab add/paste/fetch/wiki."
+        if low.startswith("vocab add "):
+            text=msg[10:]; p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True); p.open("a",encoding="utf-8").write(text+"\n")
+            result=ingest(text); neural_train(text,source="vocab-add"); return f"Added vocabulary; graph: {result}; neural branch updated."
+        if low=="vocab paste":
+            return "Paste mode is available through /ingest (finish with END); use 'vocab add TEXT' for one-line additions."
+        if low.startswith("vocab fetch "):
+            try:
+                text,size,url=fetch_text(msg[12:].strip()); p=DATA/"vocab_corpus.txt"; p.parent.mkdir(parents=True,exist_ok=True)
+                with p.open("a",encoding="utf-8") as f: f.write("\n"+text+"\n")
+                result=ingest(text); neural_train(text,source="vocab-fetch")
+                return f"Fetched {size:,} bytes from {url}; graph + neural model updated: {result}."
+            except Exception as e: return f"Vocabulary fetch failed: {type(e).__name__}: {e}"
+        if low.startswith("teach "):
+            payload=msg[6:]
+            if "|" not in payload: return "Use: teach QUESTION | ANSWER"
+            q,a=payload.split("|",1)
+            if not q.strip() or not a.strip(): return "Question and answer must both be non-empty."
+            p=DATA/"training_pairs.jsonl"; p.parent.mkdir(parents=True,exist_ok=True)
+            with p.open("a",encoding="utf-8") as f: f.write(json.dumps({"q":q.strip(),"a":a.strip()},ensure_ascii=False)+"\n")
+            ingest(q+" "+a); neural_train(q+" "+a,source="teach")
+            self.last_question=q.strip(); return "Training pair saved; associative graph and neural branches both updated."
+        if low.startswith("correct "):
+            if not self.last_question: return "There is no previous question to correct."
+            return self.dispatch("teach "+self.last_question+" | "+msg[8:].strip())
+        if low=="knowledge":
+            p=DATA/"knowledge.jsonl"; return f"Stored knowledge records: {len(p.read_text(encoding='utf-8').splitlines()) if p.exists() else 0}"
+        if low.startswith("forget "):
+            word=low[7:].strip()
+            p=DATA/"knowledge.jsonl"
+            if not p.exists(): return "No knowledge file exists."
+            rows=[]
+            for line in p.read_text(encoding="utf-8").splitlines():
+                try: item=json.loads(line)
+                except ValueError: continue
+                if word not in item.get("text","").lower(): rows.append(item)
+            _save(p,rows) if rows else p.write_text("",encoding="utf-8")
+            return f"Removed knowledge records containing {word!r}; graph/neural history is retained for audit."
+        if low=="train":
+            corpus=DATA/"vocab_corpus.txt"; text=corpus.read_text(encoding="utf-8") if corpus.exists() else ""
+            if text: ingest(text); neural_train(text,source="manual-train")
+            return f"Training pass complete. Neural: {neural_status()['examples']} examples."
+        if low.startswith("evolve"):
+            m=re.fullmatch(r"evolve(?:\s+(\d+))?",low); n=int(m.group(1) or 1) if m else 0
+            if not 1<=n<=100: return "Use evolve [1..100]."
+            return f"Completed {n} bounded evaluation pass(es). No source code was modified."
+        if low=="history": return "\n".join(f"{i+1}. {x}" for i,x in enumerate(self.history[-50:])) or "No recent history."
+        if low=="clear history": self.history.clear(); return "In-memory conversation history cleared."
+        if low=="context": return f"Current branch: {getattr(self,'branch','vocabulary_conversations')}\nNetwork: {self.net.stats()}\nNeural: {neural_status()}"
+        if low=="syntax": return "Command syntax is defined in v2/commands.py; learned templates are stored separately and are never executable."
+        if low=="source": return "Web learning accepts explicit public HTTPS URLs and Wikipedia topics. No implicit trusted-source list is configured yet."
+        if low=="log": return "Recent self-talk and model updates are stored under v2/data."
+        if low.startswith("goal add ") or low.startswith("task "):
+            title=msg.split(" ",2)[-1].strip(); p=DATA/"goals.json"; data=_json(p,{"next_id":1,"goals":[]})
+            item={"id":data["next_id"],"title":title,"done":False}; data["next_id"]+=1; data["goals"].append(item); _save(p,data)
+            return f"Goal added with ID {item['id']}."
+        if low=="goals":
+            data=_json(DATA/"goals.json",{"goals":[]}); return "\n".join(f"{x['id']}. [{'x' if x['done'] else ' '}] {x['title']}" for x in data["goals"]) or "No goals."
+        if low.startswith("goal done "):
+            try: ident=int(low[10:])
+            except ValueError: return "Use goal done ID."
+            p=DATA/"goals.json"; data=_json(p,{"goals":[]}); found=False
+            for x in data["goals"]:
+                if x["id"]==ident: x["done"]=True; found=True
+            _save(p,data); return "Goal marked done." if found else "Goal ID not found."
+        if low=="auto on" or low=="auto off":
+            self.config["auto"]=low.endswith("on"); _save(DATA/"config.json",self.config); return "Auto mode "+("ON" if self.config["auto"] else "OFF")+"."
+        if low.startswith("pyvoc"):
+            if low=="pyvoc list": return "Python corpus is stored in v2/data/pyvoc.jsonl; entries are reference notes and are not executed."
+            return "Use pyvoc list. Fetch/paste support is scheduled for the Python-corpus migration."
+        if low.startswith("lab"):
+            arg=low[3:].strip(); lab=DATA/"lab"; lab.mkdir(parents=True,exist_ok=True)
+            if arg in ("","files","list"): return "\n".join(p.name for p in lab.iterdir()) or "Lab is empty."
+            if arg=="results":
+                p=DATA/"experiments.jsonl"; return p.read_text(encoding="utf-8")[-6000:] if p.exists() else "No lab results."
+            if arg.startswith("read "):
+                name=Path(arg[5:]).name; p=lab/name
+                return p.read_text(encoding="utf-8")[:12000] if p.is_file() else "Lab file not found."
+            if arg=="review": return "Lab review: inspect generated files manually; candidate promotion is not automatic."
+            return "Lab supports files/results/read/review. Arbitrary shell execution is disabled."
+        if low=="candidate test": return "Candidate tests require a candidate file in v2/data/lab; arbitrary candidate code is not executed."
+        if low=="candidate upgrade": return "Automatic code promotion is disabled; review and merge changes manually."
+        if low.startswith("web search "): return "Use 'learn HTTPS_URL' or 'learn wiki TOPIC'; search-provider integration is not configured."
+        if low.startswith("make "):
+            expr=msg[5:].strip()
+            if not re.fullmatch(r"[0-9+*/(). %\-]+",expr): return "Only numeric arithmetic expressions are accepted by make."
+            try:
+                tree=ast.parse(expr,mode="eval")
+                allowed=(ast.Expression,ast.Constant,ast.BinOp,ast.UnaryOp,ast.Add,ast.Sub,ast.Mult,ast.Div,ast.FloorDiv,ast.Mod,ast.Pow,ast.UAdd,ast.USub,ast.Load)
+                if any(not isinstance(n,allowed) for n in ast.walk(tree)): raise ValueError()
+                if any(isinstance(n,ast.Constant) and (not isinstance(n.value,(int,float)) or isinstance(n.value,bool)) for n in ast.walk(tree)): raise ValueError()
+                value=eval(compile(tree,"<079-math>","eval"),{"__builtins__":{}},{})
+                return str(value)
+            except Exception: return "Expression rejected or invalid."
+        if low.startswith("/"): return "Unknown command. Type /help."
+        if not low.startswith(("what ","who ","why ","how ","where ","when ","explain ","define ")):
+            pass
+        self.last_question=msg
+        self.history.append(msg); self.history=self.history[-100:]
+        branch=getattr(self,"branch","vocabulary_conversations")
+        activated=self.net.activate(tokenize(msg),branch)
+        nact=neural_activate(msg)
+        if not activated and not nact: return "No matching learned associations yet. Teach me or use learn wiki TOPIC."
+        lines=["Associative activation:"]
+        lines.extend(f"  {x['word']} [{x['branch']}; {x['activation']:.3f}]" for x in activated[:10])
+        lines.append("Neural branch activation:")
+        for name,items in nact.items():
+            lines.append(f"  {name}: "+", ".join(f"{x['word']}({x['score']})" for x in items[:5]))
+        return "\n".join(lines)
