@@ -32,10 +32,8 @@ def run() -> None:
             import json
             text="\n".join(lines)[:500000]
             if result=="__PASTE_PYVOC__":
-                path=DATA/"pyvoc.jsonl"
-                with path.open("a",encoding="utf-8") as handle:
-                    handle.write(json.dumps({"source":"manual-paste","text":text},ensure_ascii=False)+"\n")
-                print("079: Stored reference text; it is not executed.")
+                from .legacy_commands import _pyvoc_add
+                print("079:", _pyvoc_add(text, source="manual-paste"))
             else:
                 from .ingest import ingest
                 path=DATA/"vocab_corpus.txt"
