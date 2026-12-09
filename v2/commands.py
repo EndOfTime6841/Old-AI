@@ -74,6 +74,7 @@ class CommandEngine:
     def _dispatch(self, raw):
         msg=raw.strip()
         if not msg: return ""
+        was_slash=msg.startswith("/")
         low=msg.lower()
         if low in ("/stop","stop"): return self.talk.stop()
         if low in ("/help","help"): return self.help()
@@ -101,6 +102,8 @@ class CommandEngine:
             return "Use self talk on/off/status/now or self talk interval 8..30."
         legacy_result=dispatch_legacy(self,msg)
         if legacy_result is not None: return legacy_result
+        if was_slash:
+            return "Unknown command: /" + (msg.split()[0] if msg.split() else "") + ". Type /help."
         if low.startswith("learn command "):
             payload=msg[14:].split("|")
             if len(payload)!=3 or not all(x.strip() for x in payload): return "Use: learn command NAME | TEMPLATE | DESCRIPTION"
