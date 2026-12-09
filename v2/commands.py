@@ -59,18 +59,20 @@ class CommandEngine:
         return result
     def help(self):
         return ("079-Tree commands:\n"
+        "make PROMPT | train | teach QUESTION | ANSWER | correct ANSWER | evolve [1..100]\n"
         "learn TOPIC | learn wiki TOPIC[, TOPIC2] | learn HTTPS_URL | web search QUERY | source\n"
-        "vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC | vocab clear | edit vocab\n"
-        "teach QUESTION | ANSWER | correct ANSWER | knowledge | forget WORD | unteach WORD | train\n"
-        "evolve [1..100] | maintain | curiosity [status/run] | neural | history | clear history | context | stats | syntax\n"
-        "self talk on/off/status/now | self talk interval 8..30 | /stop\n"
-        "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status\n"
-        "auto on/off | auto edit on/off | direct on/off | reward +/-N | log | learn command NAME | TEMPLATE | DESCRIPTION\n"
+        "vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC | vocab clear | edit vocab | /ingest\n"
+        "knowledge | forget WORD | unteach WORD | neural | stats | context | history | clear history | log | syntax\n"
+        "self talk on/off/status/now | self talk interval 8..30 | /stop | /branch PATH\n"
+        "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status/interval SECONDS\n"
+        "auto on/off | auto edit on/off (preference only) | direct on/off (restricted file operations) | reward +/-N\n"
+        "maintain | curiosity [status/run] | compress | benchmark\n"
         "lab on/off/files/inspect/results/read FILE/review/do TASK | candidate test | candidate upgrade confirm HASH\n"
-        "pyvoc list/paste/fetch HTTPS_URL | shell pwd/ls/cat/mkdir/copy/move/delete | self help/status/inspect/backup/test/patch/restore\n"
-        "open seed text | open knowledge | edit seed text | edit 079.py | list files | where am I | disk space | read FILE\n"
-        "/079-thought | /help | /exit\n"
-        "Safety: shell is a confined data-file tool; downloaded code is never executed; active runtime files are not self-modified.")
+        "pyvoc list/paste/fetch HTTPS_URL | shell pwd/ls/cat/mkdir/copy/move/delete\n"
+        "self help/status/inspect/backup/test/edit/patch/restore/set | open seed text | open knowledge\n"
+        "edit seed text | edit 079.py (blocked) | list files | where am I | disk space | read FILE | run SCRIPT.py (blocked)\n"
+        "learn command NAME | TEMPLATE | DESCRIPTION | /079-thought | /help | /exit\n"
+        "Safety: candidate tests are syntax-only; upgrades archive a candidate for manual review. Shell is confined to v2/data; active runtime files are never self-modified.")
     def _dispatch(self, raw):
         msg=raw.strip()
         if not msg: return ""
