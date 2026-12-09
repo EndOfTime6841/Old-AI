@@ -97,11 +97,11 @@ def _activation_benchmark():
  start=time.perf_counter()
  AssociativeNetwork().activate(seeds[:20],"vocabulary_conversations",max_nodes=40,max_depth=2)
  return round((time.perf_counter()-start)*1000,3)
-def evolve(passes=1):
+def evolve(passes=1,auto=False):
  passes=max(1,min(100,int(passes))); before=_metrics(); before_ms=_activation_benchmark()
  compacted=compact_neural()
  results=[]
- for _ in range(passes): results.append(maintain(auto=False,max_research=0))
+ for _ in range(passes): results.append(maintain(auto=auto,max_research=1 if auto else 0))
  after=_metrics(); after_ms=_activation_benchmark()
  return {"passes":passes,"before":before,"after":after,"activation_ms_before":before_ms,
          "activation_ms_after":after_ms,"neural_compaction":compacted,"maintenance":results,

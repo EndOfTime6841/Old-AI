@@ -176,12 +176,12 @@ class CommandEngine:
         if low=="curiosity run":
             return "Curiosity research: "+str(maintain(auto=True,max_research=3))
         if low in ("benchmark","evolve"):
-            return "Evolution report: "+json.dumps(evolve_model(1),indent=2)
+            return "Evolution report: "+json.dumps(evolve_model(1,auto=self.config.get('auto',False)),indent=2)
         if low.startswith("evolve "):
             try: count=int(low.split()[1])
             except (ValueError,IndexError): return "Use evolve [1..100]."
             if not 1<=count<=100: return "Use evolve [1..100]."
-            return "Evolution report: "+json.dumps(evolve_model(count),indent=2)
+            return "Evolution report: "+json.dumps(evolve_model(count,auto=self.config.get('auto',False)),indent=2)
         if low.startswith("pyvoc"):
             p=DATA/"pyvoc.jsonl"
             if low=="pyvoc list":
