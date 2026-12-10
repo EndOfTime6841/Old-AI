@@ -1,0 +1,21 @@
+name: 079-Tree checks
+
+on:
+  push:
+    branches: [v2]
+  pull_request:
+    branches: [v2]
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile all modules
+        run: python -m compileall -q v2
+      - name: Run command-port tests
+        run: python -m unittest v2.test_command_port -v
