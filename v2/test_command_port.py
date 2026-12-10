@@ -96,7 +96,7 @@ class CommandPortTests(unittest.TestCase):
         self.assertIn("079 test", result)
         self.assertTrue((DATA / "lab" / "079_make.py").is_file())
 
-    def test_self_talk_preference_persists(self):
+    def test_update_command_calls_safe_updater(self):\n        from unittest.mock import patch\n        with patch("v2.updater.update_all", return_value="Updated 2 file(s).") as update:\n            self.assertEqual(self.engine.dispatch("/update"), "Updated 2 file(s).")\n            update.assert_called_once_with()\n\n    def test_self_talk_preference_persists(self):
         self.assertIn("enabled (saved)", self.engine.dispatch("self talk on"))
         saved = json.loads((DATA / "config.json").read_text(encoding="utf-8"))
         self.assertTrue(saved["self_talk_enabled"])
