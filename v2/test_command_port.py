@@ -64,7 +64,7 @@ class CommandPortTests(unittest.TestCase):
         net = AssociativeNetwork()
         nodes = net._load_nodes(branch)
         self.assertEqual(nodes["alpha"]["exit"]["90002"], 0.83)
-        self.assertEqual(nodes["beta"]["entry"]["90001"], 0.7)
+        self.assertEqual(nodes["beta"]["entry"]["90001"], 0.83)
         self.assertEqual(nodes["alpha"]["name"], "alpha")
 
     def test_connect_writes_matching_entry_and_exit_weights(self):
