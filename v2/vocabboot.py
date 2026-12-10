@@ -183,7 +183,7 @@ def bootstrap() -> dict:
     })
     write_json(DATA / "next_id.json", {"next_id": 1})
     write_json(DATA / "cross_links.json", {"links": []})
-    write_json(DATA / "config.json", {"auto": False, "self_talk_interval": 30})
+    write_json(DATA / "config.json", {"auto": False, "self_talk_interval": 30, "self_talk_enabled": True})
     write_json(DATA / "votes.json", {})
     write_json(DATA / "command_templates.json", {})
     write_json(DATA / "goals.json", {"next_id": 1, "goals": []})
