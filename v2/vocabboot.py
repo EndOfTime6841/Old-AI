@@ -118,6 +118,30 @@ def _seed_graph() -> None:
     next_state = _read(next_path, {"next_id": 1})
     next_id = max(int(next_state.get("next_id", 1)), max_id + 1)
 
+    # Reconcile legacy one-sided weights so both ends of every known edge agree.
+    id_locations = {}
+    for branch, nodes in stores.items():
+        for word, node in nodes.items():
+            id_locations[int(node["id"])] = (branch, word, node)
+    for branch, nodes in stores.items():
+        for word, node in nodes.items():
+            for target_id, weight in list(node.get("exit", {}).items()):
+                target = id_locations.get(int(target_id))
+                if target:
+                    target_node = target[2]
+                    target_node.setdefault("entry", {})[str(node["id"])] = max(
+                        float(target_node.get("entry", {}).get(str(node["id"]), 0.0)),
+                        float(weight))
+            for source_id, weight in list(node.get("entry", {}).items()):
+                source = id_locations.get(int(source_id))
+                if source:
+                    source_node = source[2]
+                    source_node.setdefault("exit", {})[str(node["id"])] = max(
+                        float(source_node.get("exit", {}).get(str(node["id"]), 0.0)),
+                        float(weight))
+    for branch, nodes in stores.items():
+        _write(VOCAB / branch / "nodes.json", {"nodes": nodes})
+
     # Ensure every starter concept exists exactly once in its intended branch.
     for branch, groups in SEED_GROUPS.items():
         nodes = stores.setdefault(branch, {})
