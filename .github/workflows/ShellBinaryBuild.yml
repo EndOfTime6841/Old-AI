@@ -5,5 +5,29 @@ on:
 
 jobs:
     Transpile to C:
+      runs-on: ubuntu-24.04-arm
+      steps:
+        - name: checkout code
+          uses: actions/checkout@v4
+
+        - name: setup python
+          uses: actions/setup-python@v5
+
+        - name: download binary compiler
+          runs: |
+            sudo apt-get update
+            sudo apt-get install -y g++ cmake libgc-dev libpcre2-dev musl-tools cpio gzip wget
+            pip install shedskin
+        - name: compile into binary
+          runs: |
+            shedskin translate 079.py
+            g++ -O3 -static \
+            -I$(python3 -c "import shedskin, os; print(os.path.join(os.path.dirname(shedskin.__file__), 'lib'))") \
+            main.cpp \
+            $(python3 -c "import shedskin, os, glob; print(' '.join(glob.glob(os.path.join(os.path.dirname(shedskin.__file__), 'lib', '*.cpp'))))") \
+            -lgc -lpcre2-8 -lpthread \
+            -o ai_init
+
+
     
     
