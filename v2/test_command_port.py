@@ -60,7 +60,7 @@ class CommandPortTests(unittest.TestCase):
         self.assertIn("because",general["nodes"])
         self.assertEqual(general["nodes"]["because"]["relationship"],"causal_linker")
         self.assertNotIn("entry",general["nodes"]["because"])
-        whale_file=SYNAPSES/"science"/"biology"/"marine_mammals.json"
+        whale_file=SYNAPSES/"science"/"biology"/"marine_mammals"/"whales.json"
         whale_data=json.loads(whale_file.read_text(encoding="utf-8"))
         whale=whale_data["nodes"]["whale"]
         self.assertIsInstance(whale["exit"],list)
@@ -68,7 +68,8 @@ class CommandPortTests(unittest.TestCase):
         self.assertEqual(whale["topic"],"science/biology/marine_mammals")
         picked=store.pick(["whale"],max_nodes=20,max_depth=3)
         self.assertIn("mammal",[x["word"] for x in picked["nodes"]])
-        self.assertGreater(whale["activations"],0)
+        updated=json.loads(whale_file.read_text(encoding="utf-8"))["nodes"]["whale"]
+        self.assertGreater(updated["activations"],0)
 
     def test_brain_routes_questions_and_calculations(self):
         self.assertEqual(self.engine.dispatch("2+3*4"),"14")
