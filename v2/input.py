@@ -8,9 +8,10 @@ class InputProcessor:
     def receive(self,text):
         raw=str(text).strip()
         words=re.findall(r"[\w'-]+",raw.lower(),re.UNICODE)
-        command=raw.startswith("/") or bool(re.match(r"^(help|stats|neural|learn|teach|correct|vocab|goal|auto|self|shell|make|train|maintain|evolve|forget|unteach|update)\b",raw,re.I))
+        command=raw.startswith("/") or bool(re.match(r"^(help|stats|neural|brain|learn|teach|correct|vocab|goal|auto|self|shell|make|train|maintain|evolve|forget|unteach|update)\b",raw,re.I))
         math_only=bool(re.fullmatch(r"[\d\s()+*/.%\-]+",raw))
-        topic="arithmetic" if math_only else "general"
-        picked=self.store.pick(words,topic=topic,max_nodes=24,max_depth=1)
+        count=max(1,len([x for x in re.split(r"(?<=[.!?])\s+|\n+",raw) if x.strip()]))
+        sentence_no=self.store.advance_sentence(count)
+        picked=self.store.pick(words,topic="general",max_nodes=24,max_depth=1,sentence_no=sentence_no)
         return {"text":raw,"tokens":words,"intent":"command" if command else ("calculation" if math_only else "question"),
-                "picked":picked}
+                "sentence":sentence_no,"picked":picked}
