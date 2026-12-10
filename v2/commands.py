@@ -83,7 +83,10 @@ class CommandEngine:
         if low in ("/help","help"): return self.help()
         if low in ("/stats","stats"): return str(self.net.stats())
         if low in ("/neural","neural"): return json.dumps(neural_status(),indent=2)
-        if low in ("/exit","/quit"): return "__EXIT__"\n        if low=="update":\n            from .updater import update_all\n            return update_all()
+        if low in ("/exit","/quit"): return "__EXIT__"
+        if low=="update":
+            from .updater import update_all
+            return update_all()
         if low.startswith("/branch "):
             self.branch=msg[8:].strip(); return "Active branch: "+self.branch
         if low.startswith("/self talk"):
