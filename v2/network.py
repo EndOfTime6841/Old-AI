@@ -157,7 +157,7 @@ class AssociativeNetwork:
         source_id = self.add_word(source, branch)
         target_id = self.add_word(target, target_branch)
         source_nodes = self._load_nodes(branch)
-        target_nodes = self._load_nodes(target_branch)
+        target_nodes = source_nodes if target_branch == branch else self._load_nodes(target_branch)
         if source_id == target_id:
             return
         source_node = source_nodes[source]
