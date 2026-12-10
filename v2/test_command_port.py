@@ -65,7 +65,7 @@ class CommandPortTests(unittest.TestCase):
         whale=whale_data["nodes"]["whale"]
         self.assertIsInstance(whale["exit"],list)
         self.assertTrue(any(x["word"]=="mammal" and x["weight"]>=10 for x in whale["exit"]))
-        self.assertEqual(whale["topic"],"science/biology/marine_mammals")
+        self.assertEqual(whale["topic"],"science/biology/marine_mammals/whales")
         picked=store.pick(["whale"],max_nodes=20,max_depth=3)
         self.assertIn("mammal",[x["word"] for x in picked["nodes"]])
         updated=json.loads(whale_file.read_text(encoding="utf-8"))["nodes"]["whale"]
