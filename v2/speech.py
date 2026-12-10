@@ -6,7 +6,7 @@ class SpeechProcessor:
         import re
         return self.store.pick(re.findall(r"[\w'-]+",str(text).lower()),topic="general_words",max_nodes=20,max_depth=2)
     def respond(self,prompt,context):
-        self.pick(prompt)
+        self.last_picker=self.pick(prompt)
         if context.get("kind")=="calculation":
             result=context.get("result",{})
             if result.get("ok"): return str(result["value"])
