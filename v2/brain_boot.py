@@ -52,10 +52,43 @@ class SynapseStore:
                 "last_used":0,"exit":[],"topic":"general_words"})
         data.update({"version":1,"sector":"general_words","nodes":nodes}); _write(general,data)
         if not COUNTER.exists(): _write(COUNTER,{"sentences":0})
+        seeds={
+            "science/biology/marine_mammals":["whale","dolphin","mammal","animal","lungs","respiration","ocean"],
+            "science/biology/cells":["biology","cell","organism","life"],
+            "science/physics/fundamentals":["physics","force","motion","energy","gravity"],
+            "science/astronomy/solar_system":["astronomy","planet","star","earth","sun","moon"],
+            "arithmetic/numbers":["number","integer","fraction","decimal","positive","negative"],
+            "arithmetic/operations":["addition","subtraction","multiplication","division","sum","difference","product","quotient","equation"],
+            "computing/programming/python":["code","program","python","computer","function","variable","loop","algorithm","command","terminal"]
+        }
+        for topic,words in seeds.items():
+            for word in words: self.add(word,topic,"concept")
+        for topic,links in {
+            "science/biology/marine_mammals":[("whale","mammal","is_a"),("dolphin","mammal","is_a"),("mammal","animal","is_a"),("whale","ocean","habitat"),("whale","lungs","has"),("lungs","respiration","supports")],
+            "science/astronomy/solar_system":[("earth","planet","is_a"),("sun","star","is_a"),("moon","earth","orbits")],
+            "science/physics/fundamentals":[("gravity","force","is_a"),("force","motion","affects"),("energy","motion","affects")],
+            "arithmetic/operations":[("addition","sum","produces"),("subtraction","difference","produces"),("multiplication","product","produces"),("division","quotient","produces")]
+        }.items():
+            for source,target,relation in links: self.connect(source,target,topic,weight=10,relationship=relation)
         return {"synapse_root":str(SYNAPSES),"general_words":len(nodes)}
-    def sentence(self):
-        state=_read(COUNTER,{"sentences":0}); state["sentences"]=int(state.get("sentences",0))+1
+    def advance_sentence(self,count=1):
+        state=_read(COUNTER,{"sentences":0})
+        state["sentences"]=int(state.get("sentences",0))+max(1,int(count))
         _write(COUNTER,state); return state["sentences"]
+    def current_sentence(self):
+        return int(_read(COUNTER,{"sentences":0}).get("sentences",0))
+    def ingest_text(self,text,topic="general"):
+        words=re.findall(r"[\\w'-]+",str(text).lower(),re.UNICODE)
+        sentences=[x for x in re.split(r"(?<=[.!?])\\s+|\\n+",str(text)) if x.strip()]
+        number=self.advance_sentence(max(1,len(sentences)))
+        for word in dict.fromkeys(words): self.add(word,topic,"learned_token")
+        # Preserve word order: each source points to its next observed word.
+        pairs=[]
+        for left,right in zip(words,words[1:]):
+            if left!=right:
+                self.connect(left,right,topic,weight=1,relationship="sequence")
+                pairs.append((left,right))
+        return {"words":len(set(words)),"synapses":len(set(pairs)),"sentence":number}
     def _load(self,topic):
         path=topic_file(topic); data=_read(path,{"version":1,"sector":str(topic),"nodes":{}})
         data.setdefault("nodes",{}); return path,data
@@ -91,8 +124,8 @@ class SynapseStore:
         else: links.append({"word":str(target).lower(),"weight":strength})
         if relationship: node["relationship"]=relationship
         _write(path,data)
-    def pick(self,seeds,topic="general",max_nodes=32,max_depth=3):
-        sentence_no=self.sentence(); queue=[(str(w).lower(),0) for w in seeds if str(w).strip()]
+    def pick(self,seeds,topic="general",max_nodes=32,max_depth=3,sentence_no=None):
+        sentence_no=self.current_sentence() if sentence_no is None else int(sentence_no); queue=[(str(w).lower(),0) for w in seeds if str(w).strip()]
         seen={}; traces=[]
         while queue and len(seen)<max_nodes:
             word,depth=queue.pop(0)
