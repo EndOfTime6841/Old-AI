@@ -5,7 +5,7 @@ class CalculationProcessor:
     def __init__(self,store): self.store=store
     def pick(self,text):
         return self.store.pick(re.findall(r"[\w'-]+",str(text).lower()),topic="arithmetic",max_nodes=24,max_depth=2)
-    def calculate(self,expression):
+    def calculate(self,expression,sentence_no=None):
         self.pick(expression)
         try:
             tree=ast.parse(str(expression),mode="eval")
