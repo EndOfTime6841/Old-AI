@@ -59,7 +59,7 @@ class CommandEngine:
         received=self.brain["input"].receive(raw)
         self._last_input=received
         if received["intent"]=="command":
-            self.brain["execution"].pick(raw)
+            self.brain["thinking"].route_command(raw,received)
         result=self._dispatch(raw)
         if isinstance(result,str) and result and not result.startswith("__"):
             self.last_answer=result
