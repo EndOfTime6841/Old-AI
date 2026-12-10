@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Bidirectional text ingestion into the associative graph and neural branches."""
+"""Ingest text into the legacy graph and the new directed JSON synapse network."""
 from __future__ import annotations
-import argparse
+import argparse, re
 from pathlib import Path
 from .connections import discover
 from .network import AssociativeNetwork, tokenize
 from .routing import route_primary
 from .vocabboot import DATA, bootstrap
-from .neural import train as neural_train
+from .brain_boot import SynapseStore
+
+def _topic(branch):
+    value=str(branch or "").lower()
+    if value.startswith("arithmetic"): return "arithmetic/operations"
+    if value.startswith("code"): return "computing/programming/python"
+    suffix=value.split("/",1)[1] if "/" in value else ""
+    if suffix in ("science","biology","physics","astronomy"): return "science/"+suffix+"/general"
+    return "language/general"
 
 def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
     bootstrap()
@@ -16,14 +24,14 @@ def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
     unique = list(dict.fromkeys(tokens))
     for word in unique: net.add_word(word, branch)
     connections = discover(text, branch)
-    neural = neural_train(text, source="graph-ingest")
+    synapses = SynapseStore().ingest_text(text,_topic(branch))
     log = DATA / "ingest_log.jsonl"
     with log.open("a", encoding="utf-8") as handle:
         import json
         handle.write(json.dumps({"branch":branch,"tokens":len(tokens),"unique":len(unique),
-                                 "connections":connections,"neural_branch":neural["branch"]})+"\n")
+                                 "connections":connections,"synapses":synapses})+"\n")
     return {"tokens":len(tokens),"unique_words":len(unique),"connections":connections,
-            "branch":branch,"neural":neural}
+            "branch":branch,"synapses":synapses}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
