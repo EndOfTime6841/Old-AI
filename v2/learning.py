@@ -1,11 +1,12 @@
 """Bounded public-text learning for vocab and knowledge."""
 from __future__ import annotations
-import html, ipaddress, json, re, socket, urllib.parse, urllib.request
+import html, ipaddress, json, re, socket, ssl, urllib.parse, urllib.request, urllib.error
 from html.parser import HTMLParser
 from .vocabboot import DATA, bootstrap
 from .ingest import ingest
 
 MAX_BYTES = 10 * 1024 * 1024
+
 
 class _Text(HTMLParser):
     def __init__(self):
@@ -16,6 +17,7 @@ class _Text(HTMLParser):
         if tag.lower() in ("script","style","noscript","svg") and self.skip: self.skip -= 1
     def handle_data(self, data):
         if not self.skip and data.strip(): self.parts.append(data.strip())
+
 
 def _public_https(url):
     p=urllib.parse.urlparse(url)
@@ -29,10 +31,29 @@ def _public_https(url):
         if not ip.is_global: raise ValueError("Private or non-public network destinations are blocked.")
     return url
 
+
+def _open_https(request, timeout=15):
+    """Use the platform trust store; never disable certificate verification."""
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (ssl.SSLCertVerificationError, ssl.SSLError)):
+            paths = ssl.get_default_verify_paths()
+            raise RuntimeError(
+                "HTTPS certificate verification failed. 079 is keeping TLS verification enabled. "
+                "Install/update the OS CA bundle (on iSH/Alpine: apk update && apk add ca-certificates "
+                "&& update-ca-certificates), then check SSL_CERT_FILE/SSL_CERT_DIR and "
+                f"Python's CA paths (cafile={paths.cafile!r}, capath={paths.capath!r}). "
+                "If the CA bundle is present, the network may be intercepting HTTPS."
+            ) from exc
+        raise
+
+
 def fetch_text(url):
     url=_public_https(url)
     req=urllib.request.Request(url, headers={"User-Agent":"SCP-079-Tree/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as response:
+    with _open_https(req, timeout=15) as response:
         final=_public_https(response.geturl())
         data=response.read(MAX_BYTES+1)
     if len(data)>MAX_BYTES: raise ValueError("Page exceeds the 10 MB limit.")
@@ -40,6 +61,7 @@ def fetch_text(url):
     if "<html" in raw[:2000].lower() or "<body" in raw[:2000].lower():
         parser=_Text(); parser.feed(raw); raw="\n".join(parser.parts)
     return raw[:2_000_000], len(data), final
+
 
 def _save_knowledge(text, source, branch="vocabulary_conversations"):
     bootstrap()
@@ -59,17 +81,19 @@ def _save_knowledge(text, source, branch="vocabulary_conversations"):
     graph=ingest(text[:500000], branch)
     return added, graph
 
+
 def learn_url(url, branch="vocabulary_conversations"):
     text, size, final=fetch_text(url)
     added, graph=_save_knowledge(text, final, branch)
     return {"url":final,"bytes":size,"sentences_added":added,"graph":graph}
+
 
 def learn_wikipedia(topic, branch="vocabulary_conversations", to_vocab=False):
     query=urllib.parse.urlencode({"action":"query","format":"json","prop":"extracts","explaintext":1,
                                  "redirects":1,"titles":topic})
     url="https://en.wikipedia.org/w/api.php?"+query
     req=urllib.request.Request(url,headers={"User-Agent":"SCP-079-Tree/1.0 (educational project)"})
-    with urllib.request.urlopen(req,timeout=15) as response:
+    with _open_https(req,timeout=15) as response:
         payload=json.loads(response.read(MAX_BYTES).decode("utf-8"))
     pages=payload.get("query",{}).get("pages",{})
     page=next(iter(pages.values()),{})
