@@ -6,8 +6,8 @@ from .brain_boot import SynapseStore
 
 def train(text,branch=None,source="ingest"):
     store=SynapseStore()
-    topic={"arithmetic":"arithmetic/operations","arithmetic_logic":"arithmetic/operations",
-           "code":"computing/programming/python","code_execution":"computing/programming/python"}.get(branch,"science/biology/marine_mammals")
+    topic={"arithmetic":"arithmetic/operations/basic","arithmetic_logic":"arithmetic/operations/basic",
+           "code":"computing/programming/python/core","code_execution":"computing/programming/python/core"}.get(branch,"science/biology/marine_mammals/whales")
     result=store.ingest_text(text,topic)
     return {"branch":topic,"updated":result["words"],"synapses":result["synapses"],"source":source}
 
