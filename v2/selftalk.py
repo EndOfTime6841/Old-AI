@@ -21,7 +21,7 @@ class SelfTalk:
         while not self._stop.wait(self.interval):
             info=status()
             count=sum(x["neurons"] for x in info["branches"].values())
-            self.emit(f"[079 self-talk] Network check: {count} token-neurons across {len(info['branches'])} branches.")
+            self.emit(f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches.")
     def stop(self):
         self._stop.set(); self.enabled=False
         if self._thread and self._thread is not threading.current_thread():
