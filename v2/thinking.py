@@ -16,7 +16,8 @@ class ThinkingProcessor:
         tokens=received["tokens"]; sentence=received.get("sentence")
         trace=self.store.pick(tokens,topic="general_words",max_nodes=16,max_depth=1,sentence_no=sentence)
         execution=self.parts["execution"].pick(text)
-        thoughts=["Input classified as a system command."]+trace["thoughts"]+execution["thoughts"]
+        input_trace=received.get("picked",{}).get("thoughts",[])
+        thoughts=["Input classified as a system command."]+input_trace+trace["thoughts"]+execution["thoughts"]
         self._log(thoughts)
         return {"intent":"command","thoughts":thoughts,"execution":execution}
     def think(self,text,received=None):
@@ -24,12 +25,16 @@ class ThinkingProcessor:
         tokens=received["tokens"]; sentence=received.get("sentence")
         general=self.store.pick(tokens,topic="general_words",max_nodes=24,max_depth=1,sentence_no=sentence)
         domain=self.store.pick(tokens,topic="science",max_nodes=40,max_depth=3,sentence_no=sentence)
-        traces=["Input routed to thinking."]+general["thoughts"]+domain["thoughts"]
+        traces=["Input routed to thinking."]+received.get("picked",{}).get("thoughts",[])+general["thoughts"]+domain["thoughts"]
         if received["intent"]=="calculation":
             result=self.parts["calculations"].calculate(text,sentence_no=sentence)
+            traces+=self.parts["calculations"].last_picker.get("thoughts",[])
             traces+=["Calculation subsystem returned: "+str(result.get("value") if result.get("ok") else result.get("error"))]
-            self._log(traces)
-            return self.parts["speech"].respond(text,{"kind":"calculation","result":result,"thoughts":traces})
+            response=self.parts["speech"].respond(text,{"kind":"calculation","result":result,"thoughts":traces})
+            traces+=self.parts["speech"].last_picker.get("thoughts",[])
+            traces+=self.parts["speech"].last_picker.get("thoughts",[])
+        self._log(traces+["Speech subsystem prepared response."])
+            return response
         response=self.parts["speech"].respond(text,{"kind":"associations","nodes":domain["nodes"],
             "general_nodes":general["nodes"],"thoughts":traces})
         self._log(traces+["Speech subsystem prepared response."])
