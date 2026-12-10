@@ -12,7 +12,7 @@ def run() -> None:
     if engine.config.get("self_talk_enabled", True):
         talk.start()
     print("SCP-079 TREE ONLINE")
-    print("Associative graph + branching neural network")
+    print("Modular synapse network + five cognitive subsystems")
     print("Type /help for commands. /stop immediately stops self-talk.")
     while True:
         try: line=input("\nYou: ").strip()
