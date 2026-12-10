@@ -69,7 +69,10 @@ class SynapseStore:
             "science/physics/fundamentals/laws":[("gravity","force","is_a"),("force","motion","affects"),("energy","motion","affects")],
             "arithmetic/operations/basic":[("addition","sum","produces"),("subtraction","difference","produces"),("multiplication","product","produces"),("division","quotient","produces")]
         }.items():
-            for source,target,relation in links: self.connect(source,target,topic,weight=10,relationship=relation)
+            for source,target,relation in links:
+                node=self.add(source,topic)
+                if not any(x.get("word")==target for x in node.get("exit",[])):
+                    self.connect(source,target,topic,weight=10,relationship=relation)
         return {"synapse_root":str(SYNAPSES),"general_words":len(nodes)}
     def advance_sentence(self,count=1):
         state=_read(COUNTER,{"sentences":0})
