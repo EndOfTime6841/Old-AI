@@ -72,7 +72,7 @@ class CommandEngine:
         "pyvoc list/paste/fetch HTTPS_URL | shell pwd/ls/cat/mkdir/copy/move/delete\n"
         "self help/status/inspect/backup/test/edit/patch/restore/set | open seed text | open knowledge\n"
         "edit seed text | edit 079.py (blocked) | list files | where am I | disk space | read FILE | run SCRIPT.py (blocked)\n"
-        "learn command NAME | TEMPLATE | DESCRIPTION | /079-thought | /help | /exit\n"
+        "learn command NAME | TEMPLATE | DESCRIPTION | /update | /079-thought | /help | /exit\n"
         "Safety: candidate tests are syntax-only; upgrades archive a candidate for manual review. Shell is confined to v2/data; active runtime files are never self-modified.")
     def _dispatch(self, raw):
         msg=raw.strip()
@@ -83,7 +83,7 @@ class CommandEngine:
         if low in ("/help","help"): return self.help()
         if low in ("/stats","stats"): return str(self.net.stats())
         if low in ("/neural","neural"): return json.dumps(neural_status(),indent=2)
-        if low in ("/exit","/quit"): return "__EXIT__"
+        if low in ("/exit","/quit"): return "__EXIT__"\n        if low=="update":\n            from .updater import update_all\n            return update_all()
         if low.startswith("/branch "):
             self.branch=msg[8:].strip(); return "Active branch: "+self.branch
         if low.startswith("/self talk"):
