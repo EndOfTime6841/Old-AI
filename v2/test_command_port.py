@@ -1,4 +1,4 @@
-"""Smoke tests for the 079-Tree legacy command port."""
+"""Smoke tests for command port and graph structure."""
 import ast
 import json
 import shutil
@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from v2.vocabboot import DATA, bootstrap
+from v2.vocabboot import DATA, VOCAB, bootstrap
+from v2.network import AssociativeNetwork
 from v2.commands import CommandEngine
 from v2 import legacy_commands as legacy
 
@@ -37,6 +38,42 @@ class CommandPortTests(unittest.TestCase):
 
     def tearDown(self):
         self.engine.stop_auto_goals()
+
+    def test_seed_graph_and_neuron_schema(self):
+        net = AssociativeNetwork()
+        self.assertGreater(net.stats()["words"], 50)
+        self.assertGreater(net.stats()["directed_connections"], 20)
+        found = net.find_word("whale")
+        self.assertIsNotNone(found)
+        _, whale = found
+        self.assertEqual(set(("id", "name", "entry", "exit")) - set(whale), set())
+        self.assertIn("mammal", [net._find_id(int(i))[0] for i in whale["exit"]])
+        _, mammal = net.find_word("mammal")
+        whale_id = str(whale["id"])
+        self.assertIn(whale_id, mammal["entry"])
+        self.assertAlmostEqual(mammal["entry"][whale_id], whale["exit"][str(mammal["id"])])
+
+    def test_legacy_node_schema_migrates_without_losing_edges(self):
+        branch = "vocabulary_conversations/migration_test"
+        folder = VOCAB / branch
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "nodes.json").write_text(json.dumps({"nodes": {
+            "alpha": {"id": 90001, "word": "alpha", "incoming": [], "outgoing": [90002], "weights": {"90002": 0.83}},
+            "beta": {"id": 90002, "word": "beta", "incoming": [90001], "outgoing": [], "weights": {}},
+        }}), encoding="utf-8")
+        net = AssociativeNetwork()
+        nodes = net._load_nodes(branch)
+        self.assertEqual(nodes["alpha"]["exit"]["90002"], 0.83)
+        self.assertEqual(nodes["beta"]["entry"]["90001"], 0.7)
+        self.assertEqual(nodes["alpha"]["name"], "alpha")
+
+    def test_connect_writes_matching_entry_and_exit_weights(self):
+        net = AssociativeNetwork()
+        net.connect("test-source", "test-target", "vocabulary_conversations", weight=0.62)
+        _, source = net.find_word("test-source")
+        _, target = net.find_word("test-target")
+        self.assertEqual(source["exit"][str(target["id"])], 0.62)
+        self.assertEqual(target["entry"][str(source["id"])], 0.62)
 
     def test_all_70_curriculum_templates_generate_and_pass(self):
         self.assertEqual(len(legacy.GOAL_CURRICULUM), 70)
