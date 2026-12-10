@@ -84,7 +84,7 @@ class CommandEngine:
         if low in ("/stats","stats"): return str(self.net.stats())
         if low in ("/neural","neural"): return json.dumps(neural_status(),indent=2)
         if low in ("/exit","/quit"): return "__EXIT__"
-        if low=="update":
+        if low in ("update", "/update"):
             from .updater import update_all
             return update_all()
         if low.startswith("/branch "):
