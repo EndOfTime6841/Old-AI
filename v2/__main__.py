@@ -19,7 +19,7 @@ def main():
  act=sub.add_parser("activate"); act.add_argument("text"); act.add_argument("--branch",default="vocabulary_conversations"); act.add_argument("--intent"); act.add_argument("--topic")
  sub.add_parser("stats")
  args=parser.parse_args()
- if args.command=="boot": print(bootstrap())
+ if args.command=="boot":\n  from .brain_boot import SynapseStore\n  print({"bootstrap":bootstrap(),"brain":SynapseStore().stats()})
  elif args.command=="run": run_interactive()
  elif args.command=="ingest":
   import sys
