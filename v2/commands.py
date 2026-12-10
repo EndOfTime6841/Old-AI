@@ -23,7 +23,8 @@ def _save(path, value):
 class CommandEngine:
     def __init__(self, talk):
         bootstrap(); self.net=AssociativeNetwork(); self.talk=talk
-        self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30})
+        self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30,"self_talk_enabled":True})
+        self.config.setdefault("self_talk_enabled", True)
         self.templates=_json(DATA/"command_templates.json",{})
         self.votes=_json(DATA/"votes.json",{})
         self.last_answer=""
@@ -91,8 +92,15 @@ class CommandEngine:
             msg=msg[1:].strip(); low=msg.lower()
         if low=="self talk" or low.startswith("self talk "):
             arg=low[9:].strip()
-            if arg=="on": self.talk.start(); return "Self-talk enabled."
-            if arg=="off": return self.talk.stop()
+            if arg=="on":
+                self.config["self_talk_enabled"] = True
+                _save(DATA/"config.json", self.config)
+                self.talk.start()
+                return "Self-talk enabled (saved)."
+            if arg=="off":
+                self.config["self_talk_enabled"] = False
+                _save(DATA/"config.json", self.config)
+                return self.talk.stop() + " Preference saved; it will stay OFF after restart."
             if arg=="status": return f"Self-talk {'ON' if self.talk.enabled else 'OFF'}; interval {self.talk.interval}s."
             if arg=="now": return f"Neural status: {neural_status()}"
             if arg.startswith("interval "):
