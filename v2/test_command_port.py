@@ -96,6 +96,17 @@ class CommandPortTests(unittest.TestCase):
         self.assertIn("079 test", result)
         self.assertTrue((DATA / "lab" / "079_make.py").is_file())
 
+    def test_self_talk_preference_persists(self):
+        self.assertIn("enabled (saved)", self.engine.dispatch("self talk on"))
+        saved = json.loads((DATA / "config.json").read_text(encoding="utf-8"))
+        self.assertTrue(saved["self_talk_enabled"])
+        self.assertIn("Preference saved", self.engine.dispatch("self talk off"))
+        saved = json.loads((DATA / "config.json").read_text(encoding="utf-8"))
+        self.assertFalse(saved["self_talk_enabled"])
+        self.assertIn("saved", self.engine.dispatch("self talk interval 12"))
+        saved = json.loads((DATA / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["self_talk_interval"], 12)
+
     def test_goal_queue_and_auto_goal_controls(self):
         added = self.engine.dispatch("goal add verify command port")
         self.assertIn("Goal added", added)
