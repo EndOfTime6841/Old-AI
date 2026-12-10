@@ -6,7 +6,7 @@ class CalculationProcessor:
     def pick(self,text):
         return self.store.pick(re.findall(r"[\w'-]+",str(text).lower()),topic="arithmetic",max_nodes=24,max_depth=2)
     def calculate(self,expression,sentence_no=None):
-        self.pick(expression)
+        self.last_picker=self.pick(expression)
         try:
             tree=ast.parse(str(expression),mode="eval")
             allowed=(ast.Expression,ast.Constant,ast.BinOp,ast.UnaryOp,ast.Add,ast.Sub,ast.Mult,ast.Div,
