@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Iterable
 
@@ -30,6 +31,10 @@ def clean_path(value: str) -> str:
     return "/".join(p for p in parts if p)
 
 
+def _node_id_map(nodes: dict) -> dict[int, str]:
+    return {int(node["id"]): word for word, node in nodes.items() if "id" in node}
+
+
 class AssociativeNetwork:
     def __init__(self):
         bootstrap()
@@ -47,17 +52,14 @@ class AssociativeNetwork:
         path.mkdir(parents=True, exist_ok=True)
         _atomic_json(path / "index.json", _read(path / "index.json", {
             "label": branch.rsplit("/", 1)[-1].replace("_", " ").title(),
-            "children": {},
-            "node_files": ["nodes.json"],
+            "children": {}, "node_files": ["nodes.json"],
         }))
         _atomic_json(path / "nodes.json", _read(path / "nodes.json", {"nodes": {}}))
-        # Register each newly-created branch in its parent's index.
         parent = VOCAB / top
         rel = branch[len(top):].strip("/")
         if rel:
             current = parent
-            segments = rel.split("/")
-            for segment in segments:
+            for segment in rel.split("/"):
                 index_path = current / "index.json"
                 index = _read(index_path, {"children": {}, "node_files": ["nodes.json"]})
                 index.setdefault("children", {})[segment] = {"path": str((current / segment).relative_to(VOCAB))}
@@ -70,11 +72,50 @@ class AssociativeNetwork:
                 _atomic_json(current / "nodes.json", _read(current / "nodes.json", {"nodes": {}}))
         return path / "nodes.json"
 
+    @staticmethod
+    def _normalize_node(word: str, node: dict) -> dict:
+        """Upgrade legacy incoming/outgoing/weights nodes without losing their links."""
+        node_id = int(node.get("id", 0))
+        old_in = node.get("incoming", [])
+        old_out = node.get("outgoing", [])
+        old_weights = node.get("weights", {})
+        entry = node.get("entry", {})
+        exit_links = node.get("exit", {})
+        if not isinstance(entry, dict):
+            entry = {str(i): 0.7 for i in entry}
+        if not isinstance(exit_links, dict):
+            exit_links = {str(i): float(old_weights.get(str(i), 0.7)) for i in exit_links}
+        for source_id in old_in:
+            entry.setdefault(str(source_id), 0.7)
+        for target_id in old_out:
+            exit_links.setdefault(str(target_id), float(old_weights.get(str(target_id), 0.7)))
+        return {
+            "id": node_id,
+            "name": str(node.get("name", node.get("word", word))),
+            "entry": {str(k): max(0.0, min(1.0, float(v))) for k, v in entry.items()},
+            "exit": {str(k): max(0.0, min(1.0, float(v))) for k, v in exit_links.items()},
+            "created_at": float(node.get("created_at", time.time())),
+            "last_used": float(node.get("last_used", 0.0)),
+            "use_count": int(node.get("use_count", 0)),
+        }
+
     def _load_nodes(self, branch: str) -> dict:
-        return _read(self._branch_file(branch), {"nodes": {}}).setdefault("nodes", {})
+        path = self._branch_file(branch)
+        data = _read(path, {"nodes": {}})
+        nodes = data.setdefault("nodes", {})
+        changed = False
+        for word, node in list(nodes.items()):
+            normalized = self._normalize_node(word, node)
+            if normalized != node:
+                nodes[word] = normalized
+                changed = True
+        if changed:
+            _atomic_json(path, {"nodes": nodes})
+        return nodes
 
     def _save_nodes(self, branch: str, nodes: dict) -> None:
         _atomic_json(self._branch_file(branch), {"nodes": nodes})
+        self._id_cache = None
 
     def _next_id(self) -> int:
         path = DATA / "next_id.json"
@@ -93,62 +134,57 @@ class AssociativeNetwork:
             return int(nodes[word]["id"])
         node_id = self._next_id()
         nodes[word] = {
-            "word": word,
-            "created_at": __import__("time").time(),
-            "last_used": 0.0,
-            "use_count": 0,
-            "incoming": [],
-            "id": node_id,
-            "outgoing": [],
-            "weights": {},
+            "id": node_id, "name": word, "entry": {}, "exit": {},
+            "created_at": time.time(), "last_used": 0.0, "use_count": 0,
         }
         self._save_nodes(branch, nodes)
-        self._id_cache = None
         return node_id
 
     def find_word(self, word: str) -> tuple[str, dict] | None:
         target = word.lower()
         for file in VOCAB.rglob("nodes.json"):
-            data = _read(file, {"nodes": {}})
-            node = data.get("nodes", {}).get(target)
+            nodes = _read(file, {"nodes": {}}).get("nodes", {})
+            node = nodes.get(target)
             if node:
-                return str(file.parent.relative_to(VOCAB)), node
+                return str(file.parent.relative_to(VOCAB)), self._normalize_node(target, node)
         return None
 
     def connect(self, source: str, target: str, branch: str,
                 target_branch: str | None = None, weight: float = 1.0) -> None:
         target_branch = target_branch or branch
+        weight = max(0.0, min(1.0, float(weight)))
+        source, target = source.strip().lower(), target.strip().lower()
         source_id = self.add_word(source, branch)
         target_id = self.add_word(target, target_branch)
         source_nodes = self._load_nodes(branch)
         target_nodes = self._load_nodes(target_branch)
-        if source_id != target_id:
-            if target_id not in source_nodes[source.lower()]["outgoing"]:
-                source_nodes[source.lower()]["outgoing"].append(target_id)
-            if source_id not in target_nodes[target.lower()]["incoming"]:
-                target_nodes[target.lower()]["incoming"].append(source_id)
-            source_weights = source_nodes[source.lower()].setdefault("weights", {})
-            source_weights[str(target_id)] = max(float(source_weights.get(str(target_id), 0.0)), float(weight))
-            self._save_nodes(branch, source_nodes)
+        if source_id == target_id:
+            return
+        source_node = source_nodes[source]
+        target_node = target_nodes[target]
+        source_node.setdefault("exit", {})[str(target_id)] = max(
+            weight, float(source_node.get("exit", {}).get(str(target_id), 0.0)))
+        target_node.setdefault("entry", {})[str(source_id)] = max(
+            weight, float(target_node.get("entry", {}).get(str(source_id), 0.0)))
+        self._save_nodes(branch, source_nodes)
+        if target_branch != branch:
             self._save_nodes(target_branch, target_nodes)
-        if branch != target_branch:
             path = DATA / "cross_links.json"
             data = _read(path, {"links": []})
             key = (source_id, target_id)
             existing = next((x for x in data["links"] if (x["from"], x["to"]) == key), None)
             if existing:
-                existing["weight"] = max(float(existing.get("weight", 0)), float(weight))
+                existing["weight"] = max(float(existing.get("weight", 0)), weight)
             else:
-                data["links"].append({
-                    "from": source_id, "to": target_id,
-                    "from_branch": branch, "to_branch": target_branch,
-                    "weight": float(weight),
+                data.setdefault("links", []).append({
+                    "from": source_id, "to": target_id, "from_branch": branch,
+                    "to_branch": target_branch, "weight": weight,
                 })
             _atomic_json(path, data)
 
     def activate(self, seeds: Iterable[str], primary_branch: str,
                  max_nodes: int = 40, max_depth: int = 3) -> list[dict]:
-        """Spread activation from seed words; cross-branch links are secondary paths."""
+        """Spread bounded activation through weighted outgoing synapses."""
         queue = [(word.lower(), primary_branch, 1.0, 0) for word in seeds]
         visited: dict[int, dict] = {}
         branch_cache = {}
@@ -161,8 +197,7 @@ class AssociativeNetwork:
             word, branch, activation, depth = queue.pop(0)
             if branch not in branch_cache:
                 branch_cache[branch] = self._load_nodes(branch)
-            nodes = branch_cache[branch]
-            node = nodes.get(word)
+            node = branch_cache[branch].get(word)
             if not node or depth > max_depth:
                 continue
             node_id = int(node["id"])
@@ -171,18 +206,15 @@ class AssociativeNetwork:
             visited[node_id] = {"id": node_id, "word": word, "branch": branch,
                                 "activation": activation, "depth": depth}
             node["use_count"] = int(node.get("use_count", 0)) + 1
-            node["last_used"] = __import__("time").time()
-            for target_id, edge_weight in list(node.get("weights", {}).items()):
-                node["weights"][target_id] = min(1.0, float(edge_weight) + 0.002)
+            node["last_used"] = time.time()
             changed_branches.add(branch)
             if depth == max_depth:
                 continue
-            for other_id in node.get("outgoing", []):
-                other = self._find_id(int(other_id))
+            for target_id, edge_weight in node.get("exit", {}).items():
+                other = self._find_id(int(target_id))
                 if other:
                     next_word, next_branch, _ = other
-                    weight = float(node.get("weights", {}).get(str(other_id), 0.7))
-                    queue.append((next_word, next_branch, activation * weight * 0.7, depth + 1))
+                    queue.append((next_word, next_branch, activation * float(edge_weight) * 0.7, depth + 1))
             for link in cross_by_id.get(node_id, []):
                 other = self._find_id(int(link["to"]))
                 if other:
@@ -203,13 +235,12 @@ class AssociativeNetwork:
         return self._id_cache.get(int(node_id))
 
     def stats(self) -> dict:
-        count = 0
-        edges = 0
+        count = edges = 0
         branches = set()
         for file in VOCAB.rglob("nodes.json"):
             nodes = _read(file, {"nodes": {}}).get("nodes", {})
             count += len(nodes)
-            edges += sum(len(n.get("outgoing", [])) for n in nodes.values())
+            edges += sum(len(n.get("exit", n.get("outgoing", []))) for n in nodes.values())
             branches.add(str(file.parent.relative_to(VOCAB)))
         cross = _read(DATA / "cross_links.json", {"links": []}).get("links", [])
         return {"words": count, "directed_connections": edges,
