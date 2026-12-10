@@ -1,3 +1,9 @@
 name: Build linux binary
 
-#draft
+on:
+  workflow_dispatch:
+
+jobs:
+    Transpile to C:
+    
+    
