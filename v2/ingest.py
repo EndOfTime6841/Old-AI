@@ -11,10 +11,10 @@ from .brain_boot import SynapseStore
 
 def _topic(branch):
     value=str(branch or "").lower()
-    if value.startswith("arithmetic"): return "arithmetic/operations"
-    if value.startswith("code"): return "computing/programming/python"
+    if value.startswith("arithmetic"): return "arithmetic/operations/basic"
+    if value.startswith("code"): return "computing/programming/python/core"
     suffix=value.split("/",1)[1] if "/" in value else ""
-    if suffix in ("science","biology","physics","astronomy"): return "science/"+suffix+"/general"
+    if suffix in ("science","biology","physics","astronomy"): return "science/"+suffix+"/general/sector"
     return "language/general"
 
 def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
