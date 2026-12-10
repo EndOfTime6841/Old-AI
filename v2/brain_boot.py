@@ -53,21 +53,21 @@ class SynapseStore:
         data.update({"version":1,"sector":"general_words","nodes":nodes}); _write(general,data)
         if not COUNTER.exists(): _write(COUNTER,{"sentences":0})
         seeds={
-            "science/biology/marine_mammals":["whale","dolphin","mammal","animal","lungs","respiration","ocean"],
-            "science/biology/cells":["biology","cell","organism","life"],
-            "science/physics/fundamentals":["physics","force","motion","energy","gravity"],
-            "science/astronomy/solar_system":["astronomy","planet","star","earth","sun","moon"],
-            "arithmetic/numbers":["number","integer","fraction","decimal","positive","negative"],
-            "arithmetic/operations":["addition","subtraction","multiplication","division","sum","difference","product","quotient","equation"],
-            "computing/programming/python":["code","program","python","computer","function","variable","loop","algorithm","command","terminal"]
+            "science/biology/marine_mammals/whales":["whale","dolphin","mammal","animal","lungs","respiration","ocean"],
+            "science/biology/cells/organisms":["biology","cell","organism","life"],
+            "science/physics/fundamentals/laws":["physics","force","motion","energy","gravity"],
+            "science/astronomy/solar_system/bodies":["astronomy","planet","star","earth","sun","moon"],
+            "arithmetic/numbers/integers":["number","integer","fraction","decimal","positive","negative"],
+            "arithmetic/operations/basic":["addition","subtraction","multiplication","division","sum","difference","product","quotient","equation"],
+            "computing/programming/python/core":["code","program","python","computer","function","variable","loop","algorithm","command","terminal"]
         }
         for topic,words in seeds.items():
             for word in words: self.add(word,topic,"concept")
         for topic,links in {
-            "science/biology/marine_mammals":[("whale","mammal","is_a"),("dolphin","mammal","is_a"),("mammal","animal","is_a"),("whale","ocean","habitat"),("whale","lungs","has"),("lungs","respiration","supports")],
-            "science/astronomy/solar_system":[("earth","planet","is_a"),("sun","star","is_a"),("moon","earth","orbits")],
-            "science/physics/fundamentals":[("gravity","force","is_a"),("force","motion","affects"),("energy","motion","affects")],
-            "arithmetic/operations":[("addition","sum","produces"),("subtraction","difference","produces"),("multiplication","product","produces"),("division","quotient","produces")]
+            "science/biology/marine_mammals/whales":[("whale","mammal","is_a"),("dolphin","mammal","is_a"),("mammal","animal","is_a"),("whale","ocean","habitat"),("whale","lungs","has"),("lungs","respiration","supports")],
+            "science/astronomy/solar_system/bodies":[("earth","planet","is_a"),("sun","star","is_a"),("moon","earth","orbits")],
+            "science/physics/fundamentals/laws":[("gravity","force","is_a"),("force","motion","affects"),("energy","motion","affects")],
+            "arithmetic/operations/basic":[("addition","sum","produces"),("subtraction","difference","produces"),("multiplication","product","produces"),("division","quotient","produces")]
         }.items():
             for source,target,relation in links: self.connect(source,target,topic,weight=10,relationship=relation)
         return {"synapse_root":str(SYNAPSES),"general_words":len(nodes)}
@@ -120,7 +120,7 @@ class SynapseStore:
         links=node.setdefault("exit",[])
         existing=next((x for x in links if x.get("word")==str(target).lower()),None)
         strength=max(1,min(100000,int(weight)))
-        if existing: existing["weight"]=max(int(existing.get("weight",1)),strength)
+        if existing: existing["weight"]=min(100000,int(existing.get("weight",1))+strength)
         else: links.append({"word":str(target).lower(),"weight":strength})
         if relationship: node["relationship"]=relationship
         _write(path,data)
