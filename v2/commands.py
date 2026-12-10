@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast, json, re, shutil, time
 from pathlib import Path
 from .vocabboot import DATA, bootstrap
+from .brain_boot import build_brain
 from .network import AssociativeNetwork, tokenize
 from .ingest import ingest
 from .neural import train as neural_train, activate as neural_activate, status as neural_status
@@ -23,6 +24,7 @@ def _save(path, value):
 class CommandEngine:
     def __init__(self, talk):
         bootstrap(); self.net=AssociativeNetwork(); self.talk=talk
+        self.brain=build_brain()
         self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30,"self_talk_enabled":True})
         self.config.setdefault("self_talk_enabled", True)
         self.templates=_json(DATA/"command_templates.json",{})
@@ -54,6 +56,10 @@ class CommandEngine:
         if self.config.get("auto_goal"):
             self.start_auto_goals()
     def dispatch(self, raw):
+        received=self.brain["input"].receive(raw)
+        self._last_input=received
+        if received["intent"]=="command":
+            self.brain["execution"].pick(raw)
         result=self._dispatch(raw)
         if isinstance(result,str) and result and not result.startswith("__"):
             self.last_answer=result
@@ -63,7 +69,7 @@ class CommandEngine:
         "make PROMPT | train | teach QUESTION | ANSWER | correct ANSWER | evolve [1..100]\n"
         "learn TOPIC | learn wiki TOPIC[, TOPIC2] | learn HTTPS_URL | web search QUERY | source\n"
         "vocab | vocab add TEXT | vocab paste | vocab fetch HTTPS_URL | vocab wiki TOPIC | vocab clear | edit vocab | /ingest\n"
-        "knowledge | forget WORD | unteach WORD | neural | stats | context | history | clear history | log | syntax\n"
+        "knowledge | forget WORD | unteach WORD | neural | brain | stats | context | history | clear history | log | syntax\n"
         "self talk on/off/status/now | self talk interval 8..30 | /stop | /branch PATH\n"
         "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status/interval SECONDS\n"
         "auto on/off | auto edit on/off (preference only) | direct on/off (restricted file operations) | reward +/-N\n"
@@ -83,6 +89,7 @@ class CommandEngine:
         if low in ("/help","help"): return self.help()
         if low in ("/stats","stats"): return str(self.net.stats())
         if low in ("/neural","neural"): return json.dumps(neural_status(),indent=2)
+        if low in ("/brain","brain"): return json.dumps(self.brain["thinking"].store.stats(),indent=2)
         if low in ("/exit","/quit"): return "__EXIT__"
         if low in ("update", "/update"):
             from .updater import update_all
@@ -296,19 +303,4 @@ class CommandEngine:
             pass
         self.last_question=msg
         self.history.append(msg); self.history=self.history[-100:]
-        branch=getattr(self,"branch","vocabulary_conversations")
-        activated=self.net.activate(tokenize(msg),branch)
-        nact=neural_activate(msg)
-        if not activated and not nact: return "No matching learned associations yet. Teach me or use learn wiki TOPIC."
-        lines=["Associative activation:"]
-        lines.extend(f"  {x['word']} [{x['branch']}; {x['activation']:.3f}]" for x in activated[:10])
-        lines.append("Neural branch activation:")
-        for name,items in nact.items():
-            lines.append(f"  {name}: "+", ".join(f"{x['word']}({x['score']})" for x in items[:5]))
-            # Feed neural suggestions back into the graph with weak, traceable links.
-            tree_branch = {"arithmetic":"arithmetic_logic","code":"code_execution"}.get(name,"vocabulary_conversations/"+name)
-            for seed in tokenize(msg)[:8]:
-                for item in items[:3]:
-                    if item["word"] != seed:
-                        self.net.connect(seed,item["word"],branch,tree_branch,weight=0.15)
-        return "\n".join(lines)
+        return self.brain["thinking"].think(msg,received=getattr(self,"_last_input",None))
