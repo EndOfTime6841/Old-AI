@@ -3,6 +3,12 @@ class ThinkingProcessor:
     PRIORITY=1
     def __init__(self,store): self.store=store; self.parts={}
     def attach(self,parts): self.parts=parts
+    def route_command(self,text,received):
+        # Thinking remains the entry coordinator even when the destination is execution.
+        tokens=received["tokens"]; sentence=received.get("sentence")
+        trace=self.store.pick(tokens,topic="general_words",max_nodes=16,max_depth=1,sentence_no=sentence)
+        execution=self.parts["execution"].pick(text)
+        return {"intent":"command","thoughts":trace["thoughts"],"execution":execution}
     def think(self,text,received=None):
         received=received or self.parts["input"].receive(text)
         tokens=received["tokens"]; sentence=received.get("sentence")
