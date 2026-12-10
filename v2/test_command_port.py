@@ -12,6 +12,7 @@ from v2.vocabboot import DATA, VOCAB, bootstrap
 from v2.network import AssociativeNetwork
 from v2.commands import CommandEngine
 from v2 import legacy_commands as legacy
+from v2.brain_boot import SynapseStore, SYNAPSES
 
 class DummyTalk:
     enabled = False
@@ -52,6 +53,29 @@ class CommandPortTests(unittest.TestCase):
         whale_id = str(whale["id"])
         self.assertIn(whale_id, mammal["entry"])
         self.assertAlmostEqual(mammal["entry"][whale_id], whale["exit"][str(mammal["id"])])
+
+    def test_json_synapse_brain_schema_and_picker(self):
+        store=SynapseStore()
+        general=json.loads((SYNAPSES/"general_words.json").read_text(encoding="utf-8"))
+        self.assertIn("because",general["nodes"])
+        self.assertEqual(general["nodes"]["because"]["relationship"],"causal_linker")
+        self.assertNotIn("entry",general["nodes"]["because"])
+        whale_file=SYNAPSES/"science"/"biology"/"marine_mammals.json"
+        whale_data=json.loads(whale_file.read_text(encoding="utf-8"))
+        whale=whale_data["nodes"]["whale"]
+        self.assertIsInstance(whale["exit"],list)
+        self.assertTrue(any(x["word"]=="mammal" and x["weight"]>=10 for x in whale["exit"]))
+        self.assertEqual(whale["topic"],"science/biology/marine_mammals")
+        picked=store.pick(["whale"],max_nodes=20,max_depth=3)
+        self.assertIn("mammal",[x["word"] for x in picked["nodes"]])
+        self.assertGreater(whale["activations"],0)
+
+    def test_brain_routes_questions_and_calculations(self):
+        self.assertEqual(self.engine.dispatch("2+3*4"),"14")
+        answer=self.engine.dispatch("whale")
+        self.assertIn("Synapse associations found",answer)
+        self.assertIn("[thought]",answer)
+        self.assertIn("outgoing_synapses",self.engine.dispatch("/brain"))
 
     def test_legacy_node_schema_migrates_without_losing_edges(self):
         branch = "vocabulary_conversations/migration_test"
