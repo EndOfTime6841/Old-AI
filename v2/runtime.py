@@ -9,7 +9,8 @@ def run() -> None:
     talk=SelfTalk()
     engine=CommandEngine(talk)
     talk.set_interval(engine.config.get("self_talk_interval",30))
-    talk.start()
+    if engine.config.get("self_talk_enabled", True):
+        talk.start()
     print("SCP-079 TREE ONLINE")
     print("Associative graph + branching neural network")
     print("Type /help for commands. /stop immediately stops self-talk.")
