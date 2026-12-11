@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / "data"
+DATA = Path(os.environ.get("079_DATA_DIR", str(ROOT / "data"))).expanduser()
 VOCAB = DATA / "vocab"
 _BOOTSTRAP_LOCK = threading.RLock()
 _BOOTSTRAPPED = False
