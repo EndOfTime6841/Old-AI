@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SCP-079 Tree bootstrap loader. Downloads missing starter modules only."""
 from __future__ import annotations
-import sys,urllib.error,urllib.request
+import os,sys,urllib.error,urllib.request
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 PACKAGE_DIR=ROOT/"v2"
@@ -24,11 +24,15 @@ def download_missing(paths):
   except (OSError,urllib.error.URLError,RuntimeError) as exc:
    temporary.unlink(missing_ok=True); raise RuntimeError(f"Could not download {destination.name}: {exc}") from exc
 def main():
- PACKAGE_DIR.mkdir(parents=True,exist_ok=True)
- missing=check_starters()
- if missing: download_missing(missing)
- missing=check_starters()
- if missing: raise RuntimeError("Still missing after download: "+", ".join(x.name for x in missing))
+ # The iSH standalone launcher sets this flag: every v2 module is bundled,
+ # so the executable must not attempt network bootstrap downloads.
+ standalone = os.environ.get("079_STANDALONE") == "1"
+ if not standalone:
+  PACKAGE_DIR.mkdir(parents=True,exist_ok=True)
+  missing=check_starters()
+  if missing: download_missing(missing)
+  missing=check_starters()
+  if missing: raise RuntimeError("Still missing after download: "+", ".join(x.name for x in missing))
  if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
  from v2.vocabboot import bootstrap
  bootstrap()
