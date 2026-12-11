@@ -11,7 +11,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 VOCAB = DATA / "vocab"
-_BOOTSTRAP_LOCK = threading.RLock()\n\nTOP_BRANCHES = {
+_BOOTSTRAP_LOCK = threading.RLock()
+
+TOP_BRANCHES = {
     "arithmetic_logic": "Arithmetic and logic",
     "vocabulary_conversations": "Vocabulary and conversations",
     "code_execution": "Code and execution",
@@ -214,6 +216,12 @@ def _bootstrap_unlocked() -> dict:
             path.touch()
     _seed_graph()
     return {"data": str(DATA), "branches": list(TOP_BRANCHES), "seeded": True}
+
+
+def bootstrap() -> dict:
+    """Serialize complete bootstrap and seed passes across threads."""
+    with _BOOTSTRAP_LOCK:
+        return _bootstrap_unlocked()
 
 
 if __name__ == "__main__":
