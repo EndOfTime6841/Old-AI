@@ -19,9 +19,13 @@ class SelfTalk:
         self._thread.start()
     def _worker(self):
         while not self._stop.wait(self.interval):
-            info=status()
-            count=sum(x["neurons"] for x in info["branches"].values())
-            self.emit(f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches.")
+            try:
+                info=status()
+                count=sum(x["neurons"] for x in info["branches"].values())
+                self.emit(f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches.")
+            except Exception as exc:
+                # A background maintenance failure must not kill the interactive process.
+                self.emit(f"[079 self-talk warning] {type(exc).__name__}: {exc}")
     def stop(self):
         self._stop.set(); self.enabled=False
         if self._thread and self._thread is not threading.current_thread():
