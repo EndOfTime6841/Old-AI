@@ -4,7 +4,9 @@ import json, re, os, tempfile, threading
 from pathlib import Path
 from .vocabboot import DATA, bootstrap as base_bootstrap
 
-_STORE_BOOT_LOCK = threading.RLock()\n_STORE_BOOTSTRAPPED = False\nSYNAPSES = DATA / "synapses"
+_STORE_BOOT_LOCK = threading.RLock()
+_STORE_BOOTSTRAPPED = False
+SYNAPSES = DATA / "synapses"
 COUNTER = SYNAPSES / "sentence_counter.json"
 GENERAL_WORDS = {
     "the":"article","a":"article","an":"article","is":"linking_verb","are":"linking_verb",
@@ -56,39 +58,53 @@ class SynapseStore:
         global _STORE_BOOTSTRAPPED
         with _STORE_BOOT_LOCK:
             if _STORE_BOOTSTRAPPED:
-                return {"synapse_root":str(SYNAPSES),"general_words":len(_read(SYNAPSES/"general_words.json",{"nodes":{}}).get("nodes",{}))}
+                general = _read(SYNAPSES / "general_words.json", {"nodes": {}})
+                return {"synapse_root": str(SYNAPSES),
+                        "general_words": len(general.get("nodes", {}))}
             base_bootstrap()
-            SYNAPSES.mkdir(parents=True,exist_ok=True)
-        general=SYNAPSES/"general_words.json"
-        data=_read(general,{"version":1,"sector":"general_words","nodes":{}})
-        nodes=data.setdefault("nodes",{})
-        for word,relation in GENERAL_WORDS.items():
-            nodes.setdefault(word,{"word":word,"relationship":relation,"activations":0,
-                "last_used":0,"exit":[],"topic":"general_words"})
-        data.update({"version":1,"sector":"general_words","nodes":nodes}); _write(general,data)
-        if not COUNTER.exists(): _write(COUNTER,{"sentences":0})
-        seeds={
-            "science/biology/marine_mammals/whales":["whale","dolphin","mammal","animal","lungs","respiration","ocean"],
-            "science/biology/cells/organisms":["biology","cell","organism","life"],
-            "science/physics/fundamentals/laws":["physics","force","motion","energy","gravity"],
-            "science/astronomy/solar_system/bodies":["astronomy","planet","star","earth","sun","moon"],
-            "arithmetic/numbers/integers":["number","integer","fraction","decimal","positive","negative"],
-            "arithmetic/operations/basic":["addition","subtraction","multiplication","division","sum","difference","product","quotient","equation"],
-            "computing/programming/python/core":["code","program","python","computer","function","variable","loop","algorithm","command","terminal"]
-        }
-        for topic,words in seeds.items():
-            for word in words: self.add(word,topic,"concept")
-        for topic,links in {
-            "science/biology/marine_mammals/whales":[("whale","mammal","is_a"),("dolphin","mammal","is_a"),("mammal","animal","is_a"),("whale","ocean","habitat"),("whale","lungs","has"),("lungs","respiration","supports")],
-            "science/astronomy/solar_system/bodies":[("earth","planet","is_a"),("sun","star","is_a"),("moon","earth","orbits")],
-            "science/physics/fundamentals/laws":[("gravity","force","is_a"),("force","motion","affects"),("energy","motion","affects")],
-            "arithmetic/operations/basic":[("addition","sum","produces"),("subtraction","difference","produces"),("multiplication","product","produces"),("division","quotient","produces")]
-        }.items():
-            for source,target,relation in links:
-                node=self.add(source,topic)
-                if not any(x.get("word")==target for x in node.get("exit",[])):
-                    self.connect(source,target,topic,weight=10,relationship=relation)
-            _STORE_BOOTSTRAPPED = True\n            return {"synapse_root":str(SYNAPSES),"general_words":len(nodes)}
+            SYNAPSES.mkdir(parents=True, exist_ok=True)
+            general = SYNAPSES / "general_words.json"
+            data = _read(general, {"version": 1, "sector": "general_words", "nodes": {}})
+            nodes = data.setdefault("nodes", {})
+            for word, relation in GENERAL_WORDS.items():
+                nodes.setdefault(word, {"word": word, "relationship": relation,
+                    "activations": 0, "last_used": 0, "exit": [], "topic": "general_words"})
+            data.update({"version": 1, "sector": "general_words", "nodes": nodes})
+            _write(general, data)
+            if not COUNTER.exists():
+                _write(COUNTER, {"sentences": 0})
+            seeds = {
+                "science/biology/marine_mammals/whales": ["whale", "dolphin", "mammal", "animal", "lungs", "respiration", "ocean"],
+                "science/biology/cells/organisms": ["biology", "cell", "organism", "life"],
+                "science/physics/fundamentals/laws": ["physics", "force", "motion", "energy", "gravity"],
+                "science/astronomy/solar_system/bodies": ["astronomy", "planet", "star", "earth", "sun", "moon"],
+                "arithmetic/numbers/integers": ["number", "integer", "fraction", "decimal", "positive", "negative"],
+                "arithmetic/operations/basic": ["addition", "subtraction", "multiplication", "division", "sum", "difference", "product", "quotient", "equation"],
+                "computing/programming/python/core": ["code", "program", "python", "computer", "function", "variable", "loop", "algorithm", "command", "terminal"]
+            }
+            for topic, words in seeds.items():
+                for word in words:
+                    self.add(word, topic, "concept")
+            links_by_topic = {
+                "science/biology/marine_mammals/whales": [
+                    ("whale", "mammal", "is_a"), ("dolphin", "mammal", "is_a"),
+                    ("mammal", "animal", "is_a"), ("whale", "ocean", "habitat"),
+                    ("whale", "lungs", "has"), ("lungs", "respiration", "supports")],
+                "science/astronomy/solar_system/bodies": [
+                    ("earth", "planet", "is_a"), ("sun", "star", "is_a"), ("moon", "earth", "orbits")],
+                "science/physics/fundamentals/laws": [
+                    ("gravity", "force", "is_a"), ("force", "motion", "affects"), ("energy", "motion", "affects")],
+                "arithmetic/operations/basic": [
+                    ("addition", "sum", "produces"), ("subtraction", "difference", "produces"),
+                    ("multiplication", "product", "produces"), ("division", "quotient", "produces")]
+            }
+            for topic, links in links_by_topic.items():
+                for source, target, relation in links:
+                    node = self.add(source, topic)
+                    if not any(item.get("word") == target for item in node.get("exit", [])):
+                        self.connect(source, target, topic, weight=10, relationship=relation)
+            _STORE_BOOTSTRAPPED = True
+            return {"synapse_root": str(SYNAPSES), "general_words": len(nodes)}
     def advance_sentence(self,count=1):
         state=_read(COUNTER,{"sentences":0})
         state["sentences"]=int(state.get("sentences",0))+max(1,int(count))
