@@ -127,6 +127,8 @@ class CommandEngine:
             if len(payload)!=3 or not all(x.strip() for x in payload): return "Use: learn command NAME | TEMPLATE | DESCRIPTION"
             self.templates[payload[0].strip().lower()]={"template":payload[1].strip(),"description":payload[2].strip(),"executable":False}
             _save(DATA/"command_templates.json",self.templates); return "Command template stored. Templates do not become executable handlers."
+        if low in ("learn wiki", "vocab wiki"):
+            return "Usage: learn wiki TOPIC[, TOPIC2] (example: learn wiki Whale)"
         if low.startswith("learn wiki ") or low.startswith("vocab wiki "):
             topics=[x.strip() for x in msg.split(None,2)[2].split(",") if x.strip()][:10]
             if not topics: return "Provide at least one Wikipedia topic."
