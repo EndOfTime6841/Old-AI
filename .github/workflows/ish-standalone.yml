@@ -27,14 +27,7 @@ jobs:
           docker run --rm --platform linux/386 \
             -v "${GITHUB_WORKSPACE}:/src" \
             -w /src i386/alpine:3.20 sh -euxc '
-              apk add --no-cache python3 py3-pip build-base bzip2 wget zlib-dev libffi-dev
-              wget -qO /tmp/patchelf.tar.bz2 https://github.com/NixOS/patchelf/releases/download/0.17.2.2/patchelf-0.17.2.2.tar.bz2
-              mkdir -p /tmp/patchelf-src
-              tar -xjf /tmp/patchelf.tar.bz2 -C /tmp/patchelf-src --strip-components=1
-              cd /tmp/patchelf-src
-              ./configure --prefix=/usr/local
-              make -j2
-              make install
+              apk add --no-cache python3 py3-pip build-base zlib-dev libffi-dev
               cd /src
               python3 -m venv /tmp/nuitka-venv
               /tmp/nuitka-venv/bin/pip install --no-cache-dir nuitka ordered-set zstandard
@@ -65,7 +58,7 @@ jobs:
               apk add --no-cache python3 py3-pip build-base bzip2 wget zlib-dev libffi-dev
               # Alpine 3.20 ships patchelf 0.18.0, which Nuitka explicitly rejects.
               # Build a known-good patchelf release instead.
-              wget -qO /tmp/patchelf.tar.bz2 https://github.com/NixOS/patchelf/releases/download/0.17.2.2/patchelf-0.17.2.2.tar.bz2
+              wget -qO /tmp/patchelf.tar.bz2 https://github.com/NixOS/patchelf/releases/download/0.17.2/patchelf-0.17.2.tar.bz2
               mkdir -p /tmp/patchelf-src
               tar -xjf /tmp/patchelf.tar.bz2 -C /tmp/patchelf-src --strip-components=1
               cd /tmp/patchelf-src
