@@ -1,5 +1,6 @@
 """Smoke tests for command port and graph structure."""
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import json
 import shutil
 import subprocess
@@ -70,6 +71,16 @@ class CommandPortTests(unittest.TestCase):
         self.assertIn("mammal",[x["word"] for x in picked["nodes"]])
         updated=json.loads(whale_file.read_text(encoding="utf-8"))["nodes"]["whale"]
         self.assertGreater(updated["activations"],0)
+
+    def test_bootstrap_is_safe_under_concurrent_calls(self):
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results=list(pool.map(lambda _: bootstrap(), range(12)))
+        self.assertEqual(len(results),12)
+        payload=json.loads((VOCAB/"vocabulary_conversations"/"nodes.json").read_text(encoding="utf-8"))
+        self.assertIn("whale",payload["nodes"])
+
+    def test_learn_wiki_without_topic_shows_usage(self):
+        self.assertIn("Usage: learn wiki TOPIC",self.engine.dispatch("/learn wiki"))
 
     def test_brain_routes_questions_and_calculations(self):
         self.assertEqual(self.engine.dispatch("2+3*4"),"14")
