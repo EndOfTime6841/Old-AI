@@ -1,10 +1,10 @@
 """Boot and shared JSON synapse store for the modular 079 brain."""
 from __future__ import annotations
-import json, re
+import json, re, os, tempfile, threading
 from pathlib import Path
 from .vocabboot import DATA, bootstrap as base_bootstrap
 
-SYNAPSES = DATA / "synapses"
+_STORE_BOOT_LOCK = threading.RLock()\n_STORE_BOOTSTRAPPED = False\nSYNAPSES = DATA / "synapses"
 COUNTER = SYNAPSES / "sentence_counter.json"
 GENERAL_WORDS = {
     "the":"article","a":"article","an":"article","is":"linking_verb","are":"linking_verb",
@@ -29,10 +29,20 @@ def _read(path, default):
     except (OSError, ValueError, TypeError): return default
 
 def _write(path, data):
+    """Atomic JSON write with a per-write temporary filename."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp=path.with_suffix(path.suffix+".tmp")
-    tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-    tmp.replace(path)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name+".",suffix=".tmp",dir=str(path.parent))
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as handle:
+            json.dump(data,handle,ensure_ascii=False,indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        path.parent.mkdir(parents=True,exist_ok=True)
+        os.replace(tmp_name,str(path))
+    finally:
+        try: os.unlink(tmp_name)
+        except FileNotFoundError: pass
 
 def topic_file(topic):
     parts=[re.sub(r"[^a-z0-9_-]+","_",p.lower()).strip("_") for p in str(topic or "general").strip("/").split("/")]
@@ -43,7 +53,12 @@ def topic_file(topic):
 class SynapseStore:
     def __init__(self): self.boot()
     def boot(self):
-        base_bootstrap(); SYNAPSES.mkdir(parents=True,exist_ok=True)
+        global _STORE_BOOTSTRAPPED
+        with _STORE_BOOT_LOCK:
+            if _STORE_BOOTSTRAPPED:
+                return {"synapse_root":str(SYNAPSES),"general_words":len(_read(SYNAPSES/"general_words.json",{"nodes":{}}).get("nodes",{}))}
+            base_bootstrap()
+            SYNAPSES.mkdir(parents=True,exist_ok=True)
         general=SYNAPSES/"general_words.json"
         data=_read(general,{"version":1,"sector":"general_words","nodes":{}})
         nodes=data.setdefault("nodes",{})
@@ -73,7 +88,7 @@ class SynapseStore:
                 node=self.add(source,topic)
                 if not any(x.get("word")==target for x in node.get("exit",[])):
                     self.connect(source,target,topic,weight=10,relationship=relation)
-        return {"synapse_root":str(SYNAPSES),"general_words":len(nodes)}
+            _STORE_BOOTSTRAPPED = True\n            return {"synapse_root":str(SYNAPSES),"general_words":len(nodes)}
     def advance_sentence(self,count=1):
         state=_read(COUNTER,{"sentences":0})
         state["sentences"]=int(state.get("sentences",0))+max(1,int(count))
