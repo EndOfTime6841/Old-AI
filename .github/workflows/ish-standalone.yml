@@ -19,7 +19,42 @@ jobs:
         uses: docker/setup-qemu-action@v3
         with:
           platforms: i386
-      - name: Build Nuitka standalone bundle for iSH
+      - name: Generate uncompiled C source for iSH
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p dist/ish-c-source
+          docker run --rm --platform linux/386 \
+            -v "${GITHUB_WORKSPACE}:/src" \
+            -w /src i386/alpine:3.20 sh -euxc '
+              apk add --no-cache python3 py3-pip build-base bzip2 wget zlib-dev libffi-dev
+              wget -qO /tmp/patchelf.tar.bz2 https://github.com/NixOS/patchelf/releases/download/0.17.2.2/patchelf-0.17.2.2.tar.bz2
+              mkdir -p /tmp/patchelf-src
+              tar -xjf /tmp/patchelf.tar.bz2 -C /tmp/patchelf-src --strip-components=1
+              cd /tmp/patchelf-src
+              ./configure --prefix=/usr/local
+              make -j2
+              make install
+              cd /src
+              python3 -m venv /tmp/nuitka-venv
+              /tmp/nuitka-venv/bin/pip install --no-cache-dir nuitka ordered-set zstandard
+              /tmp/nuitka-venv/bin/python -m nuitka \
+                --standalone \
+                --generate-c-only \
+                --follow-imports \
+                --include-package=v2 \
+                --output-dir=/src/dist/ish-c-source \
+                --output-filename=079.bin \
+                /src/079.py
+            '
+      - name: Upload uncompiled C source
+        uses: actions/upload-artifact@v4
+        with:
+          name: 079-ish-i386-c-source
+          path: dist/ish-c-source/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Compile Nuitka standalone bundle for iSH
         shell: bash
         run: |
           set -euxo pipefail
