@@ -3,12 +3,15 @@
 from __future__ import annotations
 import json
 import time
+import os
+import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 VOCAB = DATA / "vocab"
-TOP_BRANCHES = {
+_BOOTSTRAP_LOCK = threading.RLock()\n\nTOP_BRANCHES = {
     "arithmetic_logic": "Arithmetic and logic",
     "vocabulary_conversations": "Vocabulary and conversations",
     "code_execution": "Code and execution",
@@ -67,10 +70,23 @@ def _read(path: Path, default):
 
 
 def _write(path: Path, value: object) -> None:
+    """Atomically write JSON using a unique temporary file (safe across threads)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temp.replace(path)
+    fd, temp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        # Recreate parent defensively immediately before replacement.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temp_name, str(path))
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
 
 
 def write_json(path: Path, value: object) -> None:
@@ -174,7 +190,7 @@ def _seed_graph() -> None:
     _write(next_path, {"next_id": next_id})
 
 
-def bootstrap() -> dict:
+def _bootstrap_unlocked() -> dict:
     DATA.mkdir(parents=True, exist_ok=True)
     VOCAB.mkdir(parents=True, exist_ok=True)
     write_json(VOCAB / "index.json", {
