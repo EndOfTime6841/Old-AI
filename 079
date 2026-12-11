@@ -1,0 +1,13 @@
+#!/bin/sh
+# SCP-079 Tree launcher for iSH (32-bit x86 / Alpine Linux).
+set -eu
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+BIN="$HERE/079.dist/079.bin"
+if [ ! -x "$BIN" ]; then
+    echo "[079] Missing standalone executable: $BIN" >&2
+    echo "[079] Re-run the iSH build workflow and extract the complete artifact." >&2
+    exit 127
+fi
+export 079_STANDALONE=1
+export 079_DATA_DIR="${079_DATA_DIR:-$HERE/data}"
+exec "$BIN" "$@"
