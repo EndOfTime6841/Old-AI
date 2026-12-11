@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 VOCAB = DATA / "vocab"
 _BOOTSTRAP_LOCK = threading.RLock()
+_BOOTSTRAPPED = False
 
 TOP_BRANCHES = {
     "arithmetic_logic": "Arithmetic and logic",
@@ -219,9 +220,14 @@ def _bootstrap_unlocked() -> dict:
 
 
 def bootstrap() -> dict:
-    """Serialize complete bootstrap and seed passes across threads."""
+    """Run the expensive seed/migration pass once per process, under a lock."""
+    global _BOOTSTRAPPED
     with _BOOTSTRAP_LOCK:
-        return _bootstrap_unlocked()
+        if _BOOTSTRAPPED and (VOCAB / "index.json").exists():
+            return {"data": str(DATA), "branches": list(TOP_BRANCHES), "seeded": True}
+        result = _bootstrap_unlocked()
+        _BOOTSTRAPPED = True
+        return result
 
 
 if __name__ == "__main__":
