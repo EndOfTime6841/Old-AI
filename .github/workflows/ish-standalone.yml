@@ -1,0 +1,59 @@
+name: Build iSH standalone binary
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - v2-native-binary
+
+permissions:
+  contents: read
+
+jobs:
+  build-ish:
+    name: iSH / 32-bit x86 (Alpine musl)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable 32-bit x86 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: i386
+      - name: Build Nuitka standalone bundle for iSH
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p dist/ish-i386
+          docker run --rm --platform linux/386 \
+            -v "${GITHUB_WORKSPACE}:/src" \
+            -w /src i386/alpine:3.20 sh -euxc '
+              apk add --no-cache python3 py3-pip build-base patchelf zlib-dev libffi-dev
+              python3 -m venv /tmp/nuitka-venv
+              /tmp/nuitka-venv/bin/pip install --no-cache-dir nuitka ordered-set zstandard
+              /tmp/nuitka-venv/bin/python -m nuitka \
+                --standalone \
+                --follow-imports \
+                --include-package=v2 \
+                --output-dir=/src/dist/ish-i386 \
+                --output-filename=079.bin \
+                /src/079.py
+            '
+          cp 079 dist/ish-i386/079
+          chmod 755 dist/ish-i386/079
+          cat > dist/ish-i386/README.txt <<'EOF'
+          SCP-079 Tree — iSH standalone build
+          Target: 32-bit x86 (i386) on iSH / Alpine Linux.
+          Start with: ./079
+          Keep the complete 079.dist directory beside the 079 launcher.
+          Persistent data is stored in ./data by default.
+          This bundle includes the Python application/runtime dependencies;
+          it still relies on the iSH system's Linux kernel interface and musl
+          system libraries. It is not a single-file executable.
+          EOF
+      - name: Upload iSH bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: 079-ish-i386
+          path: dist/ish-i386/
+          if-no-files-found: error
+          retention-days: 30
