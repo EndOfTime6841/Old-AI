@@ -251,25 +251,65 @@ class SynapseStore:
         if relationship: node["relationship"]=relationship
         _write(path,data)
     def pick(self,seeds,topic="general",max_nodes=32,max_depth=3,sentence_no=None):
+        """Activate a bounded subgraph, loading and saving each JSON file once."""
         sentence_no=self.current_sentence() if sentence_no is None else int(sentence_no)
         seed_words=[str(w).lower() for w in seeds if str(w).strip()]
         topic_order=self._topic_order(seed_words, topic)
         queue=[(word,0) for word in seed_words]
         seen={}; traces=[]
+        # A single query may visit many nodes in the same sector. Keep each
+        # sector's decoded JSON in memory and flush it only after traversal.
+        file_cache={}
+        dirty=set()
+        if self._location_cache is None:
+            self._rebuild_location_cache()
+
+        def locate_cached(word):
+            entries=self._location_cache.get(word,[])
+            if not entries:
+                return None
+
+            def rank(entry):
+                path, sector=entry
+                if sector=="general_words":
+                    return (len(topic_order)+1,0)
+                for index, preferred in enumerate(topic_order):
+                    if sector==preferred:
+                        return (index,0)
+                    if sector.startswith(preferred+"/"):
+                        return (index,sector.count("/")-preferred.count("/")-1)
+                return (len(topic_order),sector.count("/"))
+
+            for path,sector in sorted(entries,key=rank):
+                data=file_cache.get(path)
+                if data is None:
+                    data=_read(path,{"nodes":{}})
+                    file_cache[path]=data
+                if word in data.get("nodes",{}):
+                    return path,sector,data
+            return None
+
         while queue and len(seen)<max_nodes:
             word,depth=queue.pop(0)
             if word in seen or depth>max_depth: continue
-            found=self._locate(word, topic_order)
+            found=locate_cached(word)
             if not found: continue
-            path,sector,data=found; node=data["nodes"][word]
+            path,sector,data=found
+            node=data["nodes"][word]
             node["activations"]=int(node.get("activations",0))+1
             node["last_used"]=sentence_no
+            dirty.add(path)
             seen[word]={"word":word,"topic":node.get("topic",sector),"depth":depth}
             traces.append(f"{word}@{node.get('topic',sector)}")
             if depth<max_depth:
                 links=sorted(node.get("exit",[]),key=lambda x:int(x.get("weight",1)),reverse=True)
-                for link in links[:8]: queue.append((link.get("word",""),depth+1))
-            _write(path,data)
+                for link in links[:8]:
+                    queue.append((link.get("word",""),depth+1))
+
+        # Atomic persistence is retained, but done once per touched sector
+        # rather than once per activated synapse.
+        for path in dirty:
+            _write(path,file_cache[path])
         return {"sentence":sentence_no,"nodes":list(seen.values()),"thoughts":traces}
     def stats(self):
         total=links=0
