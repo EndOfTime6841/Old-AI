@@ -185,7 +185,11 @@ class SynapseStore:
                 order.append(topic)
 
         # Expand known cross-domain relationships in a predictable order.
-        for term in seed_terms:
+        related_terms = sorted(
+            seed_terms,
+            key=lambda term: (-len(RELATED_TOPIC_HINTS.get(term, ())), term)
+        )
+        for term in related_terms:
             for related in RELATED_TOPIC_HINTS.get(term, ()):
                 add_prefix(related)
 
