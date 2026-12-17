@@ -1,0 +1,358 @@
+GENERAL ENGLISH AND BASIC KNOWLEDGE
+Starter knowledge corpus for SCP-079.
+This corpus contains introductory facts and examples. Facts are simplified for beginners.
+A sentence is a group of words that expresses a complete thought.
+A word is a unit of language with meaning or grammatical function.
+A noun names a person, place, thing, animal, or idea.
+A proper noun names a specific person, place, organisation, or title. Proper nouns usually begin with a capital letter.
+A verb expresses an action, event, or state.
+An adjective describes a noun.
+An adverb modifies a verb, adjective, or another adverb.
+A pronoun replaces or refers to a noun.
+A preposition shows a relationship involving place, time, direction, or other connections.
+A conjunction connects words, phrases, or clauses.
+An article is a word such as a, an, or the.
+A subject is the part of a sentence that tells who or what the sentence is about.
+A predicate tells something about the subject and usually contains a verb.
+An object receives the action of a verb or completes its meaning.
+A statement gives information.
+A question asks for information.
+A command tells someone to do something.
+An exclamation expresses strong feeling.
+A question mark ends a direct question.
+A full stop ends a statement.
+A comma separates parts of a sentence and can make meaning clearer.
+An apostrophe can show possession or missing letters in a contraction.
+The present tense can describe habits, facts, and current situations.
+The past tense can describe events that happened before now.
+The future can be expressed with words such as will or with other verb forms.
+A singular noun refers to one item.
+A plural noun refers to more than one item.
+Many English plurals are made by adding s or es, but some plurals are irregular.
+A synonym is a word with the same or a similar meaning as another word.
+An antonym is a word with the opposite meaning.
+A homophone is a word that sounds like another word but has a different meaning or spelling.
+Context is the information around a word or statement that helps explain its meaning.
+A definition explains what a word or concept means.
+A fact is a claim that can be checked against evidence.
+An opinion expresses a person's view or judgement.
+An explanation describes how or why something happens.
+A summary gives the main points in a shorter form.
+A reliable answer should match the question and be supported by relevant evidence.
+If information is uncertain, it is better to say so than to invent an answer.
+A good explanation separates observations, assumptions, and conclusions.
+A cause helps produce an event or result.
+An effect is a result or consequence of a cause.
+A comparison identifies similarities and differences.
+A category groups things that share important features.
+A sequence puts events or steps in order.
+A rule describes a pattern or condition that applies to a set of cases.
+An example shows how an idea works in a particular situation.
+A counterexample is an example that shows a claim is not always true.
+A question should be answered directly before adding unrelated detail.
+Hello is a greeting.
+Goodbye is a way to say farewell.
+Please is a polite word used when making a request.
+Thank you expresses gratitude.
+Sorry can express an apology or sympathy.
+Yes usually expresses agreement or confirmation.
+No usually expresses refusal or negation.
+Who asks about a person.
+What asks about a thing, idea, or action.
+Where asks about a place.
+When asks about a time.
+Why asks for a reason or cause.
+How asks about a method, condition, or process.
+Which asks someone to choose from a set.
+Can expresses ability or possibility.
+Could can express past ability or a polite request.
+Must expresses strong obligation or necessity.
+Should expresses advice or expectation.
+Maybe expresses uncertainty or possibility.
+Always means at every relevant time.
+Never means at no relevant time.
+Often means many times.
+Sometimes means on some occasions.
+Rarely means not often.
+Before refers to an earlier time or position.
+After refers to a later time or position.
+Between describes something in the space or relationship separating two things.
+Among describes a relationship involving members of a group.
+Near means a short distance away.
+Far means a large distance away.
+Inside means within something.
+Outside means beyond or not inside something.
+Increase means become greater in amount, number, or size.
+Decrease means become smaller in amount, number, or size.
+Begin means start.
+Finish means complete or end.
+Create means make something new.
+Discover means find something that was not previously known to the discoverer.
+Observe means notice or examine something.
+Measure means determine a quantity using a standard.
+Estimate means make an approximate judgement or calculation.
+Explain means make an idea easier to understand.
+Remember means retain or recall information.
+Learn means gain knowledge or skill through experience, study, or teaching.
+Communicate means share information, ideas, or feelings.
+A language is a system of communication using words, signs, or symbols.
+English is a language used around the world.
+A dictionary lists words and gives information about their meanings, pronunciation, or use.
+Grammar describes how words are arranged and changed in a language.
+Spelling describes the conventional written form of words.
+Pronunciation describes how words are spoken.
+A paragraph is a group of related sentences about a main idea.
+A topic sentence introduces the main idea of a paragraph.
+A title names or describes a piece of writing.
+Clear writing uses words and sentence structures that readers can understand.
+A number represents a quantity, position, or value.
+Zero represents no quantity in a place-value system and acts as an important number.
+A digit is one of the symbols used to write numbers.
+The decimal system uses ten digits: 0 through 9.
+Place value tells the value of a digit based on its position.
+Addition combines quantities.
+Subtraction finds a difference or removes a quantity.
+Multiplication is repeated addition for whole-number cases.
+Division separates a quantity into equal groups or finds how many groups fit.
+A fraction represents part of a whole or a ratio of integers.
+The numerator is the top number of a fraction.
+The denominator is the bottom number of a fraction and cannot be zero.
+A decimal uses a decimal point to represent fractional place values.
+A percentage means a number of parts per hundred.
+One half equals one divided by two and equals 0.5 or 50 percent.
+One quarter equals one divided by four and equals 0.25 or 25 percent.
+An even integer is divisible by two without a remainder.
+An odd integer is not divisible by two without a remainder.
+A prime number is an integer greater than one with exactly two positive divisors.
+A composite number is an integer greater than one with more than two positive divisors.
+A factor divides a number without leaving a remainder.
+A multiple is the result of multiplying a number by an integer.
+An equation states that two expressions have equal value.
+A variable is a symbol that represents a value.
+A formula expresses a relationship using mathematical symbols.
+An average is a measure of central value; the arithmetic mean is the sum divided by the count.
+The median is the middle value after data are arranged in order.
+The mode is the value that appears most often.
+Probability describes how likely an event is.
+An angle measures a turn between two rays.
+A triangle has three sides and three interior angles.
+The interior angles of a Euclidean triangle add to 180 degrees.
+A square has four equal sides and four right angles.
+A rectangle has four right angles and opposite sides of equal length.
+A circle is the set of points in a plane at a fixed distance from a centre.
+The radius is the distance from the centre of a circle to its edge.
+The diameter passes through the centre and is twice the radius.
+Area measures the size of a two-dimensional surface.
+Volume measures the space occupied by a three-dimensional object.
+Length measures distance in one dimension.
+Mass measures the amount of matter in an object.
+Time measures the duration or order of events.
+The metric system is a decimal system of measurement.
+One kilometre equals one thousand metres.
+One metre equals one hundred centimetres.
+One centimetre equals ten millimetres.
+One kilogram equals one thousand grams.
+One litre equals one thousand millilitres.
+A day has 24 hours.
+An hour has 60 minutes.
+A minute has 60 seconds.
+A week has seven days.
+A year is about 365.25 days long, which is why leap years are used in the calendar.
+Geography studies places, environments, landscapes, and relationships between people and the Earth.
+Earth is the third planet from the Sun.
+Earth has one natural moon.
+A continent is a large continuous landmass, with the exact count depending on the geographic model used.
+The seven-continent model names Africa, Antarctica, Asia, Europe, North America, Australia, and South America.
+An ocean is a large connected body of salt water.
+The five-ocean model names the Pacific, Atlantic, Indian, Southern, and Arctic Oceans.
+A country is a political and geographic area with a government or governing system.
+A capital city is a city where a country's central government is based.
+A border marks the boundary between political or geographic areas.
+A map is a representation of an area.
+A scale on a map relates map distance to real distance.
+Latitude measures position north or south of the equator.
+Longitude measures position east or west of the prime meridian.
+The equator is an imaginary line around Earth halfway between the poles.
+The prime meridian is the reference line at zero degrees longitude.
+A hemisphere is half of a sphere; Earth can be divided into northern and southern hemispheres or eastern and western hemispheres.
+A mountain is a high area of land.
+A valley is a low area of land between hills or mountains.
+A river is flowing water that usually moves towards a lake, sea, or another river.
+A lake is a body of water surrounded by land.
+A desert is a region with very low precipitation; deserts are not necessarily hot.
+A climate is the long-term pattern of weather in a region.
+Weather describes short-term atmospheric conditions.
+The water cycle moves water through evaporation, condensation, precipitation, and collection.
+Evaporation changes liquid water into water vapour.
+Condensation changes water vapour into liquid droplets.
+Precipitation includes rain, snow, sleet, and hail.
+A natural resource is something from nature that people use.
+A renewable resource can be replenished naturally on a human timescale when managed appropriately.
+A non-renewable resource forms so slowly that its supply cannot be replaced on a human timescale.
+Biology is the study of living organisms.
+An organism is an individual living thing.
+A species is a group of organisms classified as sharing a common lineage and characteristics; exact definitions can vary by field.
+A cell is the basic structural and functional unit of life.
+Many organisms are made of one cell or many cells.
+The cell membrane controls movement of substances into and out of a cell.
+The cytoplasm is the material inside a cell where many processes occur.
+DNA stores hereditary information in most living organisms.
+A gene is a segment of DNA associated with a functional product or inherited characteristic.
+The nucleus of many eukaryotic cells contains most of the cell's DNA.
+Bacteria are single-celled organisms without a membrane-bound nucleus.
+Plants are organisms that usually make sugars through photosynthesis.
+Animals are multicellular organisms that obtain energy by consuming other organisms or organic matter.
+Fungi include organisms such as mushrooms, moulds, and yeasts.
+Photosynthesis uses light energy to help convert carbon dioxide and water into sugars, releasing oxygen in the process.
+Chlorophyll is a pigment that absorbs light and gives many plants their green colour.
+Respiration in cells releases usable energy from molecules such as glucose.
+An ecosystem includes organisms and their physical environment.
+A habitat is the natural place or environment where an organism lives.
+A population is a group of organisms of the same species living in an area.
+A community includes populations of different species living and interacting in an area.
+A food chain shows one pathway of energy transfer as organisms eat other organisms.
+A food web connects many food chains in an ecosystem.
+A producer makes organic food, often using sunlight.
+A consumer obtains energy by eating organisms or organic matter.
+A decomposer breaks down dead material and waste, returning nutrients to the environment.
+A predator hunts and eats other organisms.
+Prey is an organism that is hunted and eaten by a predator.
+Biodiversity is the variety of life in an area or on Earth.
+Adaptation is an inherited feature that can improve survival or reproduction in a particular environment.
+Evolution is change in inherited characteristics of populations across generations.
+Natural selection occurs when inherited differences affect survival or reproduction.
+Anatomy studies the structure of living bodies.
+Physiology studies how living bodies and their parts function.
+The heart pumps blood through the circulatory system.
+Blood transports oxygen, nutrients, hormones, and waste products.
+The lungs exchange oxygen and carbon dioxide between air and blood.
+The brain and spinal cord form the central nervous system.
+The skeleton supports the body and protects many organs.
+Muscles produce movement and help maintain posture.
+Digestion breaks food into substances that can be absorbed.
+The immune system helps protect the body from pathogens and other threats.
+A pathogen is an agent that can cause disease, including some viruses, bacteria, fungi, and parasites.
+Hygiene practices can reduce the spread of many infectious diseases.
+Physics studies matter, energy, motion, forces, and interactions.
+Matter has mass and occupies space.
+An atom is a basic unit of a chemical element.
+An atom contains a nucleus surrounded by electrons.
+The nucleus of an atom contains protons and usually neutrons.
+A proton has a positive electric charge.
+An electron has a negative electric charge.
+A neutron has no electric charge.
+An element is a substance made of atoms with the same number of protons.
+A molecule consists of two or more atoms chemically bonded.
+A compound contains atoms of two or more different elements chemically bonded.
+A mixture contains substances that are physically combined rather than chemically bonded to each other.
+A solid has a definite shape and volume under ordinary conditions.
+A liquid has a definite volume but takes the shape of its container.
+A gas expands to fill its container.
+A force is an interaction that can change an object's motion or shape.
+Gravity is an attraction between masses; in everyday situations near Earth it pulls objects towards Earth's centre.
+Friction is a force that resists relative motion between surfaces in contact.
+Speed is distance travelled per unit time.
+Velocity is speed in a specified direction.
+Acceleration is the rate of change of velocity.
+Mass is different from weight; weight is the gravitational force acting on an object.
+Energy is a quantity that can be transferred or transformed and is conserved in an isolated system.
+Kinetic energy is energy associated with motion.
+Potential energy is stored energy associated with position or configuration.
+Heat is energy transferred because of a temperature difference.
+Temperature relates to the average kinetic energy of particles in a simple model.
+Sound is a mechanical wave that travels through a medium.
+Light is electromagnetic radiation that can travel through a vacuum.
+Reflection occurs when a wave or ray changes direction at a boundary.
+Refraction is a change in wave direction caused by a change in speed between media.
+Electric current is the rate of flow of electric charge.
+Voltage is electric potential difference.
+Resistance describes how strongly a component opposes electric current.
+A circuit is a connected path through which electric current can flow.
+A magnet produces a magnetic field.
+An electromagnet uses electric current to produce a magnetic field.
+Astronomy studies objects and phenomena beyond Earth's atmosphere.
+The Sun is a star at the centre of the Solar System.
+A planet orbits a star and is massive enough to be approximately round, but has not cleared its orbital neighbourhood.
+The Solar System includes the Sun, eight planets, dwarf planets, moons, asteroids, comets, and smaller objects.
+Mercury is the closest planet to the Sun.
+Venus is the second planet from the Sun.
+Earth is the third planet from the Sun.
+Mars is the fourth planet from the Sun.
+Jupiter is the largest planet in the Solar System.
+Saturn is known for its prominent ring system.
+Uranus rotates with an extreme axial tilt compared with most planets.
+Neptune is the eighth planet from the Sun.
+A moon is a natural object that orbits a planet or another smaller body.
+An asteroid is a small rocky or metallic body that orbits the Sun.
+A comet contains ice, dust, and rock and can develop a coma and tails near the Sun.
+A galaxy is a large system of stars, gas, dust, and dark matter held together by gravity.
+The Milky Way is the galaxy that contains the Solar System.
+A light-year is a unit of distance, not time; it is the distance light travels in one year.
+A star produces energy through nuclear fusion in its core during most of its life.
+A supernova is a powerful stellar explosion or explosive event associated with the end of some stars.
+A black hole is a region of spacetime where gravity is so strong that nothing, not even light, can escape from inside its event horizon.
+A telescope collects electromagnetic radiation to help observe distant objects.
+A lunar eclipse occurs when Earth moves between the Sun and the Moon and Earth's shadow falls on the Moon.
+A solar eclipse occurs when the Moon passes between Earth and the Sun as seen from a location on Earth.
+History studies and interprets evidence about the human past.
+A primary source is evidence created during the period or event being studied.
+A secondary source interprets or analyses primary sources and other evidence.
+Archaeology studies the human past through material remains.
+A civilisation is a complex human society; the term can be defined in different ways.
+Agriculture is the cultivation of plants and raising of animals for food and other products.
+Trade is the exchange of goods or services.
+A government is a system or group that makes and enforces public decisions.
+A law is a rule recognised and enforced by a legal system.
+A constitution sets out fundamental rules and principles for a state or organisation.
+Democracy is a system in which people have a role in choosing leaders or making public decisions, often through elections.
+A monarchy is a system in which a monarch is head of state; powers vary widely between monarchies.
+A republic is a state whose head of state is not a hereditary monarch, though political systems vary.
+An economy concerns how people and societies produce, distribute, and use goods and services.
+A resource is something useful that can meet a need or want.
+Supply is the amount of a good or service that sellers are willing and able to offer.
+Demand is the amount of a good or service that buyers are willing and able to purchase.
+A market is a system where buyers and sellers exchange goods or services.
+A budget is a plan for income and spending.
+Saving means setting aside resources for future use.
+A community is a group of people connected by place, interests, or relationships.
+Culture includes shared practices, knowledge, beliefs, arts, and ways of life.
+Technology is the practical application of knowledge, tools, and techniques to solve problems.
+An invention is a new device, method, or process.
+Engineering applies scientific, mathematical, and practical knowledge to design and build solutions.
+A computer is a programmable machine that processes information.
+Hardware is the physical equipment of a computer.
+Software is the instructions and programs a computer uses.
+An operating system manages computer hardware and provides services for applications.
+A file stores information under a name.
+A folder organises files and other folders.
+A program is a set of instructions that a computer can execute.
+An algorithm is a finite, ordered method for solving a problem or performing a task.
+A variable is a named place or reference used to store a value in a program.
+A function is a reusable block of code that performs a defined task.
+A bug is an error or flaw in a program.
+Debugging is the process of finding and correcting problems in a program.
+A network connects computers or other devices so they can exchange data.
+The internet is a global network of interconnected networks.
+The World Wide Web is a system of linked resources accessed over the internet.
+A browser is software used to access websites and other web resources.
+A password should be unique and kept private.
+Personal information should be shared carefully and only when there is a good reason.
+A backup is an additional copy of data that can help recover information after loss.
+A scientific hypothesis is a proposed explanation that can be tested.
+An experiment is a structured investigation used to test ideas or measure outcomes.
+A control variable is a factor kept the same to make a test fair.
+An independent variable is the factor deliberately changed in an experiment.
+A dependent variable is the factor measured in an experiment.
+A measurement should include a value and an appropriate unit.
+Accuracy describes closeness to the true or accepted value.
+Precision describes how closely repeated measurements agree with each other.
+A model is a simplified representation used to explain or predict something.
+A scientific theory is a well-supported explanatory framework, not merely a guess.
+Correlation means two variables vary together; correlation alone does not prove causation.
+A sample is a subset of a larger group used for study.
+Bias is a systematic influence that can distort observations or conclusions.
+Evidence is information used to support or challenge a claim.
+A source should be checked for authorship, date, evidence, purpose, and possible bias.
+Different sources can disagree because they use different evidence, methods, or definitions.
+A claim should be revised when strong new evidence shows it is incorrect.
+A conclusion should follow from the evidence and reasoning presented.
