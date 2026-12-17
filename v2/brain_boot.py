@@ -163,7 +163,9 @@ class SynapseStore:
         seed_terms = {str(word).lower() for word in seeds if str(word).strip()}
         ranked = []
         for topic in topics:
-            parts = topic.split("/")
+            # Treat names such as rocket_engines as separate searchable concepts.
+            parts = [piece for folder in topic.split("/")
+                     for piece in re.split(r"[_-]+", folder)]
             overlap = len(seed_terms.intersection(parts))
             if overlap:
                 ranked.append((overlap, len(parts), topic))
