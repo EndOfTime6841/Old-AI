@@ -15,7 +15,7 @@ def ensure_package_init():
  PACKAGE_DIR.mkdir(parents=True,exist_ok=True)
  init_file=PACKAGE_DIR/"__init__.py"
  if not init_file.exists():
-  init_file.write_text('"""SCP-079 v2 package."""\\n__version__ = "2.0.0"\\n',encoding="utf-8")
+  init_file.write_text('"""SCP-079 v2 package."""\n__version__ = "2.0.0"\n',encoding="utf-8")
 def check_starters():
  return [PACKAGE_DIR/name for name in STARTER_FILES if not (PACKAGE_DIR/name).exists()]
 def download_missing(paths):
