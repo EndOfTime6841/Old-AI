@@ -26,6 +26,16 @@ GENERAL_WORDS = {
     "has":"auxiliary","will":"auxiliary","would":"auxiliary"
 }
 
+# Lightweight domain hints. These are search-order hints, not hard restrictions.
+RELATED_TOPIC_HINTS = {
+    "rocket": ("science", "engineering", "aerospace"),
+    "rockets": ("science", "engineering", "aerospace"),
+    "spacecraft": ("science", "engineering", "aerospace"),
+    "aerospace": ("science", "engineering"),
+    "engineering": ("science", "aerospace"),
+}
+
+
 def _read(path, default):
     try: return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError): return default
@@ -53,7 +63,9 @@ def topic_file(topic):
     return SYNAPSES.joinpath(*parts[:-1],parts[-1]+".json")
 
 class SynapseStore:
-    def __init__(self): self.boot()
+    def __init__(self):
+        self._location_cache = None
+        self.boot()
     def boot(self):
         global _STORE_BOOTSTRAPPED
         with _STORE_BOOT_LOCK:
@@ -112,8 +124,8 @@ class SynapseStore:
     def current_sentence(self):
         return int(_read(COUNTER,{"sentences":0}).get("sentences",0))
     def ingest_text(self,text,topic="general"):
-        words=re.findall(r"[\\w'-]+",str(text).lower(),re.UNICODE)
-        sentences=[x for x in re.split(r"(?<=[.!?])\\s+|\\n+",str(text)) if x.strip()]
+        words=re.findall(r"[\w'-]+",str(text).lower(),re.UNICODE)
+        sentences=[x for x in re.split(r"(?<=[.!?])\s+|\n+",str(text)) if x.strip()]
         number=self.advance_sentence(max(1,len(sentences)))
         for word in dict.fromkeys(words): self.add(word,topic,"learned_token")
         # Preserve word order: each source points to its next observed word.
@@ -126,17 +138,89 @@ class SynapseStore:
     def _load(self,topic):
         path=topic_file(topic); data=_read(path,{"version":1,"sector":str(topic),"nodes":{}})
         data.setdefault("nodes",{}); return path,data
-    def _locate(self,word):
-        word=str(word).lower()
-        general=SYNAPSES/"general_words.json"
-        data=_read(general,{"nodes":{}})
-        if word in data.get("nodes",{}): return general,"general_words",data
+    def _rebuild_location_cache(self):
+        """Index word locations once; queries then inspect only matching files."""
+        locations = {}
         for path in SYNAPSES.rglob("*.json"):
-            if path in (general,COUNTER): continue
-            data=_read(path,{"nodes":{}})
-            if word in data.get("nodes",{}):
-                topic=str(path.relative_to(SYNAPSES).with_suffix("")).replace("\\","/")
-                return path,topic,data
+            if path in (SYNAPSES / "general_words.json", COUNTER):
+                continue
+            data = _read(path, {"nodes": {}})
+            topic = str(path.relative_to(SYNAPSES).with_suffix("")).replace("\\", "/")
+            for word in data.get("nodes", {}):
+                locations.setdefault(str(word).lower(), []).append((path, topic))
+        general = SYNAPSES / "general_words.json"
+        general_data = _read(general, {"nodes": {}})
+        for word in general_data.get("nodes", {}):
+            locations.setdefault(str(word).lower(), []).append((general, "general_words"))
+        self._location_cache = locations
+
+    def _topic_order(self, seeds, preferred_topic="general"):
+        """Rank exact query folders first, then related domains, then broad fallback."""
+        if self._location_cache is None:
+            self._rebuild_location_cache()
+        topics = sorted({topic for entries in self._location_cache.values()
+                         for _, topic in entries if topic != "general_words"})
+        seed_terms = {str(word).lower() for word in seeds if str(word).strip()}
+        ranked = []
+        for topic in topics:
+            parts = topic.split("/")
+            overlap = len(seed_terms.intersection(parts))
+            if overlap:
+                ranked.append((overlap, len(parts), topic))
+        ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        order = []
+
+        def add_prefix(prefix):
+            prefix = str(prefix).strip("/")
+            matches = [topic for topic in topics
+                       if topic == prefix or topic.startswith(prefix + "/")]
+            matches.sort(key=lambda value: (value.count("/"), value))
+            for value in matches:
+                if value not in order:
+                    order.append(value)
+
+        # Most specific folder names matching the actual query come first.
+        for _, _, topic in ranked:
+            if topic not in order:
+                order.append(topic)
+
+        # Expand known cross-domain relationships in a predictable order.
+        for term in seed_terms:
+            for related in RELATED_TOPIC_HINTS.get(term, ()):
+                add_prefix(related)
+
+        # The caller's domain is a fallback, not a forced destination.
+        add_prefix(preferred_topic)
+
+        # Finally retain recall across the rest of the knowledge tree.
+        for topic in topics:
+            if topic not in order:
+                order.append(topic)
+        return order
+
+    def _locate(self, word, topic_order=None):
+        word = str(word).lower()
+        if self._location_cache is None:
+            self._rebuild_location_cache()
+        entries = self._location_cache.get(word, [])
+        if not entries:
+            return None
+
+        def rank(entry):
+            path, topic = entry
+            if topic == "general_words":
+                return (len(topic_order or []) + 1, 0)
+            for index, preferred in enumerate(topic_order or []):
+                if topic == preferred:
+                    return (index, 0)
+                if topic.startswith(preferred + "/"):
+                    return (index, topic.count("/") - preferred.count("/") - 1)
+            return (len(topic_order or []), topic.count("/"))
+
+        for path, topic in sorted(entries, key=rank):
+            data = _read(path, {"nodes": {}})
+            if word in data.get("nodes", {}):
+                return path, topic, data
         return None
     def add(self,word,topic="general",relationship=""):
         word=str(word).strip().lower()
@@ -146,7 +230,9 @@ class SynapseStore:
         path,data=self._load(topic)
         node={"word":word,"relationship":str(relationship),"activations":0,
               "last_used":0,"exit":[],"topic":str(topic)}
-        data["nodes"][word]=node; _write(path,data); return node
+        data["nodes"][word]=node; _write(path,data)
+        self._location_cache = None
+        return node
     def connect(self,source,target,topic="general",weight=1,relationship=""):
         a=self.add(source,topic); self.add(target,topic)
         found=self._locate(a["word"]); path,sector,data=found
@@ -159,12 +245,15 @@ class SynapseStore:
         if relationship: node["relationship"]=relationship
         _write(path,data)
     def pick(self,seeds,topic="general",max_nodes=32,max_depth=3,sentence_no=None):
-        sentence_no=self.current_sentence() if sentence_no is None else int(sentence_no); queue=[(str(w).lower(),0) for w in seeds if str(w).strip()]
+        sentence_no=self.current_sentence() if sentence_no is None else int(sentence_no)
+        seed_words=[str(w).lower() for w in seeds if str(w).strip()]
+        topic_order=self._topic_order(seed_words, topic)
+        queue=[(word,0) for word in seed_words]
         seen={}; traces=[]
         while queue and len(seen)<max_nodes:
             word,depth=queue.pop(0)
             if word in seen or depth>max_depth: continue
-            found=self._locate(word)
+            found=self._locate(word, topic_order)
             if not found: continue
             path,sector,data=found; node=data["nodes"][word]
             node["activations"]=int(node.get("activations",0))+1
