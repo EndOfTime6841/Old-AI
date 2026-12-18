@@ -124,17 +124,59 @@ class SynapseStore:
     def current_sentence(self):
         return int(_read(COUNTER,{"sentences":0}).get("sentences",0))
     def ingest_text(self,text,topic="general"):
+        """Ingest a passage with one read/write per touched sector, not per edge."""
         words=re.findall(r"[\w'-]+",str(text).lower(),re.UNICODE)
         sentences=[x for x in re.split(r"(?<=[.!?])\s+|\n+",str(text)) if x.strip()]
         number=self.advance_sentence(max(1,len(sentences)))
-        for word in dict.fromkeys(words): self.add(word,topic,"learned_token")
-        # Preserve word order: each source points to its next observed word.
-        pairs=[]
+        if self._location_cache is None:
+            self._rebuild_location_cache()
+
+        # Resolve each distinct token once and keep decoded sector files in memory.
+        locations={}
+        file_cache={}
+        dirty=set()
+        fallback=topic_file(topic)
+        for word in dict.fromkeys(words):
+            entries=self._location_cache.get(word,[])
+            chosen=entries[0][0] if entries else fallback
+            data=file_cache.get(chosen)
+            if data is None:
+                data=_read(chosen,{"version":1,"sector":str(topic),"nodes":{}})
+                data.setdefault("nodes",{})
+                file_cache[chosen]=data
+            if word not in data["nodes"]:
+                data["nodes"][word]={"word":word,"relationship":"learned_token",
+                    "activations":0,"last_used":0,"exit":[],"topic":str(topic)}
+                dirty.add(chosen)
+                self._location_cache.setdefault(word,[]).append((chosen,str(topic)))
+
+        # Add sequence edges in memory. Each sector is atomically saved once.
+        pairs=set()
         for left,right in zip(words,words[1:]):
-            if left!=right:
-                self.connect(left,right,topic,weight=1,relationship="sequence")
-                pairs.append((left,right))
-        return {"words":len(set(words)),"synapses":len(set(pairs)),"sentence":number}
+            if left==right:
+                continue
+            left_path=next((p for p,_ in self._location_cache.get(left,[]) if left in file_cache.get(p,{}).get("nodes",{})),fallback)
+            data=file_cache.get(left_path)
+            if data is None:
+                data=_read(left_path,{"version":1,"sector":str(topic),"nodes":{}})
+                data.setdefault("nodes",{})
+                file_cache[left_path]=data
+            node=data["nodes"].get(left)
+            if node is None:
+                continue
+            links=node.setdefault("exit",[])
+            edge=next((item for item in links if item.get("word")==right),None)
+            if edge:
+                edge["weight"]=min(100000,int(edge.get("weight",1))+1)
+            else:
+                links.append({"word":right,"weight":1})
+            dirty.add(left_path)
+            pairs.add((left,right))
+
+        for path in dirty:
+            _write(path,file_cache[path])
+        self._location_cache=None
+        return {"words":len(set(words)),"synapses":len(pairs),"sentence":number}
     def _load(self,topic):
         path=topic_file(topic); data=_read(path,{"version":1,"sector":str(topic),"nodes":{}})
         data.setdefault("nodes",{}); return path,data
