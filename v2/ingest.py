@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, re
 from pathlib import Path
 from .connections import discover
-from .network import AssociativeNetwork, tokenize
+from .network import tokenize
 from .routing import route_primary
 from .vocabboot import DATA, bootstrap
 from .brain_boot import SynapseStore
@@ -21,9 +21,7 @@ def _topic(branch):
 def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
     bootstrap()
     tokens = tokenize(text)
-    net = AssociativeNetwork()
     unique = list(dict.fromkeys(tokens))
-    for word in unique: net.add_word(word, branch)
     # Queue expensive associative rewiring and run it once per five ingestion
     # events. The queue is durable, so pending text survives an app restart.
     queue_path = DATA / "rewire_queue.jsonl"
