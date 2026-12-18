@@ -8,6 +8,7 @@ from .network import AssociativeNetwork, tokenize
 from .routing import route_primary
 from .vocabboot import DATA, bootstrap
 from .brain_boot import SynapseStore
+import json
 
 def _topic(branch):
     value=str(branch or "").lower()
@@ -23,14 +24,42 @@ def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
     net = AssociativeNetwork()
     unique = list(dict.fromkeys(tokens))
     for word in unique: net.add_word(word, branch)
-    connections = discover(text, branch)
+    # Queue expensive associative rewiring and run it once per five ingestion
+    # events. The queue is durable, so pending text survives an app restart.
+    queue_path = DATA / "rewire_queue.jsonl"
+    state_path = DATA / "rewire_state.json"
+    with queue_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"branch":branch,"text":text},ensure_ascii=False)+"\n")
+    state = {"ingestions": 0}
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        pass
+    state["ingestions"] = int(state.get("ingestions", 0)) + 1
+    connections = 0
+    if state["ingestions"] % 5 == 0:
+        queued = []
+        try:
+            queued = [json.loads(line) for line in queue_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except (OSError, ValueError, TypeError):
+            queued = []
+        # Rewire all five accumulated passages together, grouped by branch.
+        grouped = {}
+        for item in queued:
+            grouped.setdefault(item.get("branch", branch), []).append(item.get("text", ""))
+        for queued_branch, passages in grouped.items():
+            connections += discover("\n".join(passages), queued_branch)
+        queue_path.write_text("", encoding="utf-8")
+    state_path.write_text(json.dumps(state,ensure_ascii=False)+"\n",encoding="utf-8")
+
     synapses = SynapseStore().ingest_text(text,_topic(branch))
     log = DATA / "ingest_log.jsonl"
     with log.open("a", encoding="utf-8") as handle:
-        import json
         handle.write(json.dumps({"branch":branch,"tokens":len(tokens),"unique":len(unique),
-                                 "connections":connections,"synapses":synapses})+"\n")
+                                 "connections":connections,"synapses":synapses,
+                                 "rewiring_due":state["ingestions"] % 5 == 0})+"\n")
     return {"tokens":len(tokens),"unique_words":len(unique),"connections":connections,
+            "rewiring_due":state["ingestions"] % 5 == 0,
             "branch":branch,"synapses":synapses}
 
 def main():
