@@ -169,9 +169,9 @@ def seed_basic_knowledge():
     vocab = DATA / "vocab_corpus.txt"
     vocab.parent.mkdir(parents=True, exist_ok=True)
     with vocab.open("a", encoding="utf-8") as handle:
-        handle.write("\\n" + BASIC_STARTER + "\\n")
+        handle.write("\n" + BASIC_STARTER + "\n")
     added, graph = _save_knowledge(BASIC_STARTER, "built-in basic knowledge")
-    marker.write_text(json.dumps({"version": 1, "sentences": added}, ensure_ascii=False) + "\\n", encoding="utf-8")
+    marker.write_text(json.dumps({"version": 1, "sentences": added}, ensure_ascii=False) + "\n", encoding="utf-8")
     return {"seeded": True, "sentences": added, "graph": graph}
 
 
@@ -183,8 +183,8 @@ def store_chat(text):
     bootstrap()
     record = {"text": value[:4000], "source": "conversation"}
     with (DATA / "knowledge.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     with (DATA / "vocab_corpus.txt").open("a", encoding="utf-8") as handle:
-        handle.write(value + "\\n")
+        handle.write(value + "\n")
     graph = ingest(value[:4000], "vocabulary_conversations")
     return {"stored": True, "graph": graph}
