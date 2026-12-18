@@ -180,7 +180,7 @@ class CommandEngine:
             p=DATA/"training_pairs.jsonl"; p.parent.mkdir(parents=True,exist_ok=True)
             with p.open("a",encoding="utf-8") as f: f.write(json.dumps({"q":q.strip(),"a":a.strip()},ensure_ascii=False)+"\n")
             ingest(q+" "+a); neural_train(q+" "+a,source="teach")
-            self.last_question=q.strip(); return "Training pair saved; associative graph and neural branches both updated."
+            self.last_question=q.strip(); return "Training pair saved; sequence synapses updated. Associative rewiring is queued for the next batch."
         if low.startswith("correct "):
             if not self.last_question: return "There is no previous question to correct."
             corrected=msg[8:].strip()
@@ -191,7 +191,7 @@ class CommandEngine:
             ingest(self.last_question+" "+corrected)
             neural_train(self.last_question+" "+corrected,source="correction")
             self.last_answer=corrected
-            return "Correction learned. Training pair saved; graph and neural branches updated."
+            return "Correction saved; sequence synapses updated. Associative rewiring is queued for the next batch."
         if low=="knowledge":
             p=DATA/"knowledge.jsonl"; return f"Stored knowledge records: {len(p.read_text(encoding='utf-8').splitlines()) if p.exists() else 0}"
         if low.startswith("forget "):
