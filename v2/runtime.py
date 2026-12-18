@@ -3,9 +3,11 @@ from __future__ import annotations
 from .commands import CommandEngine
 from .selftalk import SelfTalk
 from .vocabboot import bootstrap
+from .learning import seed_basic_knowledge, store_chat
 
 def run() -> None:
     bootstrap()
+    seed_basic_knowledge()
     talk=SelfTalk()
     engine=CommandEngine(talk)
     talk.set_interval(engine.config.get("self_talk_interval",30))
@@ -21,6 +23,10 @@ def run() -> None:
         if not line: continue
         try: result=engine.dispatch(line)
         except Exception as exc: result=f"[079] Command failed: {type(exc).__name__}: {exc}"
+        received=getattr(engine, "_last_input", None)
+        if not line.startswith("/") and isinstance(received, dict) and received.get("intent") != "command":
+            try: store_chat(line)
+            except Exception as exc: print("079 [learning warning]:", type(exc).__name__, exc)
         if result in ("__PASTE_PYVOC__", "__PASTE_VOCAB__", "__PASTE_INGEST__"):
             print("Paste text. Enter END on its own line.")
             lines=[]
