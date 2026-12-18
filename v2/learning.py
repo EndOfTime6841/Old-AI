@@ -176,7 +176,7 @@ def seed_basic_knowledge():
 
 
 def store_chat(text):
-    """Persist each ordinary user message in knowledge, vocabulary and synapses."""
+    """Persist every ordinary user message immediately; batch graph writes."""
     value = str(text).strip()
     if not value:
         return {"stored": False}
@@ -186,5 +186,26 @@ def store_chat(text):
         handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     with (DATA / "vocab_corpus.txt").open("a", encoding="utf-8") as handle:
         handle.write(value + "\n")
-    graph = ingest(value[:4000], "vocabulary_conversations")
-    return {"stored": True, "graph": graph}
+
+    # Keep chat ingestion durable but batch graph writes to avoid a full
+    # synapse-cache rebuild on every single message.
+    queue = DATA / "chat_ingest_queue.jsonl"
+    state_path = DATA / "chat_ingest_state.json"
+    with queue.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"text": value[:4000]}, ensure_ascii=False) + "\n")
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        state = {"messages": 0}
+    state["messages"] = int(state.get("messages", 0)) + 1
+    if state["messages"] % 5 == 0:
+        try:
+            pending = [json.loads(line).get("text", "") for line in queue.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except (OSError, ValueError, TypeError):
+            pending = []
+        graph = ingest("\n".join(pending), "vocabulary_conversations") if pending else None
+        queue.write_text("", encoding="utf-8")
+        state_path.write_text(json.dumps(state, ensure_ascii=False) + "\n", encoding="utf-8")
+        return {"stored": True, "graph_updated": True, "graph": graph}
+    state_path.write_text(json.dumps(state, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"stored": True, "graph_updated": False, "queued": state["messages"] % 5}
