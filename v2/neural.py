@@ -6,10 +6,9 @@ from .brain_boot import SynapseStore
 import re
 
 def train(text,branch=None,source="ingest"):
-    # Ingestion itself creates and reinforces synapses; this compatibility hook
-    # deliberately does not learn a second time.
-    stats=SynapseStore().stats()
-    return {"branch":branch or "synapses","updated":0,"synapses":stats["outgoing_synapses"],"source":source}
+    # Ingestion owns learning. This compatibility hook must stay O(1):
+    # scanning every synapse file here made even tiny teach commands expensive.
+    return {"branch":branch or "synapses","updated":0,"source":source}
 
 def activate(text,limit=8):
     store=SynapseStore()
