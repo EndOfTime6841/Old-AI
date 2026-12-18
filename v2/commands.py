@@ -56,11 +56,17 @@ class CommandEngine:
         if self.config.get("auto_goal"):
             self.start_auto_goals()
     def dispatch(self, raw):
-        received=self.brain["input"].receive(raw)
-        self._last_input=received
-        if received["intent"]=="command":
-            self.brain["thinking"].route_command(raw,received)
-        result=self._dispatch(raw)
+        # Slash commands are control-plane operations, not language input.
+        # Do not run three synapse traversals before commands such as /update,
+        # /help or /stop can even be dispatched.
+        if str(raw).lstrip().startswith("/"):
+            result=self._dispatch(raw)
+        else:
+            received=self.brain["input"].receive(raw)
+            self._last_input=received
+            if received["intent"]=="command":
+                self.brain["thinking"].route_command(raw,received)
+            result=self._dispatch(raw)
         if isinstance(result,str) and result and not result.startswith("__"):
             self.last_answer=result
         return result
