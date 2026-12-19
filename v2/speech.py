@@ -164,8 +164,14 @@ class SpeechProcessor:
                         self._knowledge_index.setdefault(term, set()).add(row_id)
         return self._knowledge_cache or []
 
-    def _knowledge_answer(self, prompt):
-        query = set(self._normalise(prompt).split())
+    def _knowledge_answer(self, prompt, context=None):
+        """Retrieve evidence through the activated synapse graph.
+
+        The graph supplies query expansion; knowledge.jsonl remains the compact
+        sentence archive. Both are queried as one retrieval path rather than
+        treating vocabulary activation as an unrelated side effect.
+        """
+        direct = set(self._normalise(prompt).split())
         ignored = {"what", "who", "why", "how", "where", "when", "which",
                    "does", "did", "is", "are", "was", "were", "the", "a",
                    "an", "of", "to", "in", "on", "for", "and", "or", "do",
@@ -173,27 +179,62 @@ class SpeechProcessor:
                    "about", "explain", "define", "you", "your", "yours",
                    "yourself", "i", "im", "ive", "we", "our", "they", "them",
                    "it", "its", "this", "that", "these", "those"}
-        query -= ignored
-        if len(query) < 2:
+        direct -= ignored
+        if not direct:
             return None
-        rows = self._refresh_knowledge_index(DATA / "knowledge.jsonl")
 
+        # Activated nodes and traversed edges are the vocabulary's contribution
+        # to factual retrieval. Keep direct query terms weighted more strongly.
+        graph_terms = set()
+        graph = context or {}
+        for node in graph.get("nodes", []):
+            word = str(node.get("word", "")).casefold()
+            if word and word not in ignored:
+                graph_terms.add(word)
+        relations = graph.get("relations", [])
+        for relation in relations:
+            for key in ("source", "target"):
+                word = str(relation.get(key, "")).casefold()
+                if word and word not in ignored:
+                    graph_terms.add(word)
+        expanded = direct | graph_terms
+
+        rows = self._refresh_knowledge_index(DATA / "knowledge.jsonl")
         candidates = set()
-        for term in query:
+        for term in expanded:
             candidates.update(self._knowledge_index.get(term, ()))
         ranked = []
         for row_id in candidates:
             sentence = str(rows[row_id].get("text", "")).strip()
             terms = set(self._normalise(sentence).split())
-            overlap = query & terms
-            score = len(overlap) / (len(query) ** 0.5)
+            overlap = direct & terms
+            graph_overlap = graph_terms & terms
+            # Require direct relevance; graph expansion may improve ranking but
+            # must never make an unrelated sentence look like an answer.
+            if not overlap:
+                continue
+            score = (2.0 * len(overlap) + 0.35 * len(graph_overlap)) / (len(direct) ** 0.5)
             score /= 1.0 + max(0, len(terms) - 35) / 100
             ranked.append((score, sentence))
         ranked.sort(key=lambda item: item[0], reverse=True)
-        best = [sentence for score, sentence in ranked[:2] if score >= 0.35]
-        if not best:
-            return None
-        return "Relevant stored knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
+        best = [sentence for score, sentence in ranked[:3] if score >= 0.35]
+        if best:
+            return "Relevant knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
+
+        # If there is no archived sentence, expose only associations reached
+        # from the user's actual query. Do not pretend an association is a fact.
+        relevant = []
+        for relation in relations:
+            source = str(relation.get("source", ""))
+            target = str(relation.get("target", ""))
+            if source in direct or target in direct:
+                label = str(relation.get("relationship", "associated_with"))
+                relevant.append(f"{source} --{label}--> {target}")
+            if len(relevant) >= 4:
+                break
+        if relevant:
+            return "My synapse network found these associations, but not enough evidence for a complete answer:\\n" + "\\n".join("- " + item for item in relevant)
+        return None
 
     def respond(self, prompt, context):
         # Associations are internal context. Keep their trace in thoughts.log,
@@ -221,7 +262,7 @@ class SpeechProcessor:
         if learned:
             return learned
 
-        knowledge = self._knowledge_answer(prompt)
+        knowledge = self._knowledge_answer(prompt, context)
         if knowledge:
             return knowledge
 
