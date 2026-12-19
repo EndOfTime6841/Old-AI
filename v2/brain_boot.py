@@ -163,28 +163,37 @@ class SynapseStore:
                 dirty.add(chosen)
                 self._location_cache.setdefault(word,[]).append((chosen,str(topic)))
 
-        # Add sequence edges in memory. Each sector is atomically saved once.
+        # Build local, sentence-bounded associations. The old implementation
+        # linked only adjacent tokens across the entire passage, including the
+        # last word of one sentence to the first word of the next.
         pairs=set()
-        for left,right in zip(words,words[1:]):
-            if left==right:
-                continue
-            left_path=next((p for p,_ in self._location_cache.get(left,[]) if left in file_cache.get(p,{}).get("nodes",{})),fallback)
-            data=file_cache.get(left_path)
-            if data is None:
-                data=_read(left_path,{"version":1,"sector":str(topic),"nodes":{}})
-                data.setdefault("nodes",{})
-                file_cache[left_path]=data
-            node=data["nodes"].get(left)
-            if node is None:
-                continue
-            links=node.setdefault("exit",[])
-            edge=next((item for item in links if item.get("word")==right),None)
-            if edge:
-                edge["weight"]=min(100000,int(edge.get("weight",1))+1)
-            else:
-                links.append({"word":right,"weight":1})
-            dirty.add(left_path)
-            pairs.add((left,right))
+        sentence_tokens = [
+            list(dict.fromkeys(re.findall(r"[\\w'-]+", part.lower(), re.UNICODE)))
+            for part in re.split(r"(?<=[.!?])\\s+|\\n+", str(text))
+        ]
+        for sentence_words in sentence_tokens:
+            for index, left in enumerate(sentence_words):
+                left_path=next((p for p,_ in self._location_cache.get(left,[])
+                                if left in file_cache.get(p,{}).get("nodes",{})),fallback)
+                data=file_cache.get(left_path)
+                if data is None:
+                    data=_read(left_path,{"version":1,"sector":str(topic),"nodes":{}})
+                    data.setdefault("nodes",{})
+                    file_cache[left_path]=data
+                node=data["nodes"].get(left)
+                if node is None:
+                    continue
+                links=node.setdefault("exit",[])
+                for right in sentence_words[index+1:index+5]:
+                    if left == right:
+                        continue
+                    edge=next((item for item in links if item.get("word")==right),None)
+                    if edge:
+                        edge["weight"]=min(100000,int(edge.get("weight",1))+1)
+                    else:
+                        links.append({"word":right,"weight":1,"relationship":"co_occurs"})
+                    dirty.add(left_path)
+                    pairs.add((left,right))
 
         for path in dirty:
             _write(path,file_cache[path])
