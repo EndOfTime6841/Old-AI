@@ -11,6 +11,7 @@ from .learning import learn_url, learn_wikipedia, fetch_text
 from .connections import discover_cross_branch
 from .lifecycle import maintain, curiosity_status, evolve as evolve_model
 from .legacy_commands import dispatch_legacy, _run_goal_cycle
+from .agent import WorkspaceAgent
 import threading
 
 def _json(path, default):
@@ -25,6 +26,7 @@ class CommandEngine:
     def __init__(self, talk):
         bootstrap(); self.net=AssociativeNetwork(); self.talk=talk
         self.brain=build_brain()
+        self.agent=WorkspaceAgent()
         self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30,"self_talk_enabled":True})
         self.config.setdefault("self_talk_enabled", True)
         self.templates=_json(DATA/"command_templates.json",{})
@@ -126,6 +128,13 @@ class CommandEngine:
                     return f"Self-talk interval set to {self.talk.interval} seconds (saved)."
                 except (ValueError,TypeError) as e: return str(e)
             return "Use self talk on/off/status/now or self talk interval 8..30."
+        if low == "agent" or low.startswith("agent "):
+            arg = msg[5:].strip() if len(msg) > 5 else ""
+            if arg.lower() == "status":
+                return self.agent.status()
+            if arg.lower().startswith("run "):
+                return self.agent.run(arg[4:].strip())
+            return "Use: agent status | agent run GOAL. Supported goals: list files, inspect workspace, read FILE, create note FILE saying TEXT, calculate EXPRESSION."
         legacy_result=dispatch_legacy(self,msg)
         if legacy_result is not None: return legacy_result
         if low.startswith("learn command "):
