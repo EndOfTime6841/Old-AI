@@ -6,6 +6,5 @@ class ExecutionProcessor:
     def pick(self,text):
         return self.store.pick(re.findall(r"[\w'-]+",str(text).lower()),topic="code_execution",max_nodes=24,max_depth=2)
     def execute(self,command):
-        self.pick(command)
         if self.command_handler is None: return "No command handler is attached."
         return self.command_handler(command)
