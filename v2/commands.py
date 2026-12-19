@@ -12,6 +12,7 @@ from .connections import discover_cross_branch
 from .lifecycle import maintain, curiosity_status, evolve as evolve_model
 from .legacy_commands import dispatch_legacy, _run_goal_cycle
 from .agent import WorkspaceAgent
+from .personality import PersonalityEngine
 import threading
 
 def _json(path, default):
@@ -27,6 +28,7 @@ class CommandEngine:
         bootstrap(); self.net=AssociativeNetwork(); self.talk=talk
         self.brain=build_brain()
         self.agent=WorkspaceAgent()
+        self.personality=PersonalityEngine()
         self.last_question=""; self.history=[]; self.config=_json(DATA/"config.json",{"auto":False,"self_talk_interval":30,"self_talk_enabled":True})
         self.config.setdefault("self_talk_enabled", True)
         self.templates=_json(DATA/"command_templates.json",{})
@@ -136,6 +138,28 @@ class CommandEngine:
             if arg.lower().startswith("run "):
                 return self.agent.run(arg[4:].strip())
             return "Use: agent status | agent run GOAL. Supported goals: list files, inspect workspace, read FILE, create note FILE saying TEXT, calculate EXPRESSION."
+        if low.startswith("personality feedback "):
+            parts=msg.split()
+            if len(parts) != 4:
+                return "Use: personality feedback TRAIT +|++|-|--"
+            try:
+                result=self.personality.feedback(parts[2],parts[3],detail=msg)
+                return "Personality updated: "+str(result)
+            except ValueError as exc:
+                return str(exc)
+        if low in ("personality", "personality status"):
+            return json.dumps(self.personality.status(),ensure_ascii=False,indent=2)
+        if low == "personality signals":
+            return json.dumps(self.personality.recent_signals(),ensure_ascii=False,indent=2)
+        if low.startswith("reward "):
+            parts=msg.split(None,1)
+            if len(parts) != 2:
+                return "Use reward +, ++, +++, -, --, or ---."
+            try:
+                result=self.personality.reward(parts[1],detail="manual console rating")
+                return "Reward signal: "+json.dumps(result,ensure_ascii=False)
+            except ValueError as exc:
+                return str(exc)
         legacy_result=dispatch_legacy(self,msg)
         if legacy_result is not None: return legacy_result
         if low.startswith("learn command "):
