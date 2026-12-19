@@ -153,11 +153,11 @@ class CommandEngine:
         if low == "personality signals":
             return json.dumps(self.personality.recent_signals(),ensure_ascii=False,indent=2)
         if low.startswith("reward "):
-            parts=msg.split(None,1)
-            if len(parts) != 2:
-                return "Use reward +, ++, +++, -, --, or ---."
+            parts=msg.split(None,2)
+            if len(parts) < 2:
+                return "Use reward +, ++, +++, -, --, or --- [DETAIL]."
             try:
-                result=self.personality.reward(parts[1],detail="manual console rating")
+                result=self.personality.reward(parts[1],detail=parts[2] if len(parts) > 2 else "manual console rating")
                 return "Reward signal: "+json.dumps(result,ensure_ascii=False)
             except ValueError as exc:
                 return str(exc)
