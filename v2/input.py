@@ -12,6 +12,5 @@ class InputProcessor:
         math_only=bool(re.fullmatch(r"[\d\s()+*/.%\-]+",raw))
         count=max(1,len([x for x in re.split(r"(?<=[.!?])\s+|\n+",raw) if x.strip()]))
         sentence_no=self.store.current_sentence() if command else self.store.advance_sentence(count)
-        picked=self.store.pick(words,topic="general",max_nodes=24,max_depth=1,sentence_no=sentence_no)
         return {"text":raw,"tokens":words,"intent":"command" if command else ("calculation" if math_only else "question"),
-                "sentence":sentence_no,"picked":picked}
+                "sentence":sentence_no,"picked":{"nodes":[],"thoughts":[]}}
