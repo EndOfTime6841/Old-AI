@@ -8,7 +8,7 @@ PACKAGE_DIR=ROOT/"v2"
 REPOSITORY="EndOfTime6841/Old-AI"
 BOOTSTRAP_REF="v2"
 RAW_BASE=f"https://raw.githubusercontent.com/{REPOSITORY}/{BOOTSTRAP_REF}/v2"
-STARTER_FILES=("__main__.py","vocabboot.py","network.py","connections.py","ingest.py","routing.py","runtime.py","neural.py","learning.py","selftalk.py","commands.py","lifecycle.py","legacy_commands.py","updater.py","brain_boot.py","input.py","thinking.py","speech.py","execution.py","calculations.py")
+STARTER_FILES=("__main__.py","vocabboot.py","network.py","connections.py","ingest.py","routing.py","runtime.py","neural.py","learning.py","selftalk.py","commands.py","lifecycle.py","legacy_commands.py","updater.py","brain_boot.py","input.py","thinking.py","speech.py","execution.py","calculations.py","agent.py")
 def ensure_package_init():
  # Python 3 supports namespace packages, but a tiny local initializer avoids
  # making a network download of this optional file a startup requirement.
