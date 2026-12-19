@@ -13,6 +13,10 @@ class SpeechProcessor:
     def __init__(self, store):
         self.store = store
         self.last_picker = {"thoughts": []}
+        self._training_cache = None
+        self._training_signature = None
+        self._knowledge_cache = None
+        self._knowledge_signature = None
 
     def pick(self, text):
         tokens = re.findall(r"[\w'-]+", str(text).lower())
@@ -24,36 +28,77 @@ class SpeechProcessor:
     def _normalise(text):
         return " ".join(re.findall(r"[\w'-]+", str(text).casefold()))
 
-    def _learned_answer(self, prompt):
-        path = DATA / "training_pairs.jsonl"
-        if not path.is_file():
-            return None
+    def _jsonl_rows(self, path, cache_name, signature_name):
+        try:
+            signature = (path.stat().st_mtime_ns, path.stat().st_size)
+        except OSError:
+            return []
+        if getattr(self, signature_name) == signature:
+            return getattr(self, cache_name) or []
+        rows = []
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        item = json.loads(line)
+                        if isinstance(item, dict):
+                            rows.append(item)
+                    except (ValueError, TypeError):
+                        continue
+        except OSError:
+            rows = []
+        setattr(self, cache_name, rows)
+        setattr(self, signature_name, signature)
+        return rows
 
+    def _learned_answer(self, prompt):
         question = self._normalise(prompt)
         if not question:
             return None
-
-        try:
-            rows = path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return None
-
-        # Prefer the most recently taught exact match.
-        for line in reversed(rows):
-            try:
-                pair = json.loads(line)
-            except (ValueError, TypeError):
-                continue
+        rows = self._jsonl_rows(DATA / "training_pairs.jsonl",
+                                "_training_cache", "_training_signature")
+        for pair in reversed(rows):
             if self._normalise(pair.get("q", "")) == question:
                 answer = str(pair.get("a", "")).strip()
                 if answer:
                     return answer
         return None
 
+    def _knowledge_answer(self, prompt):
+        query = set(self._normalise(prompt).split())
+        ignored = {"what", "who", "why", "how", "where", "when", "which",
+                   "does", "did", "is", "are", "was", "were", "the", "a",
+                   "an", "of", "to", "in", "on", "for", "and", "or", "do",
+                   "can", "could", "would", "should", "please", "tell", "me",
+                   "about", "explain", "define"}
+        query -= ignored
+        if not query:
+            return None
+        rows = self._jsonl_rows(DATA / "knowledge.jsonl",
+                                "_knowledge_cache", "_knowledge_signature")
+        ranked = []
+        for row in rows:
+            sentence = str(row.get("text", "")).strip()
+            if not sentence:
+                continue
+            terms = set(self._normalise(sentence).split())
+            overlap = query & terms
+            if overlap:
+                score = len(overlap) / (len(query) ** 0.5)
+                score /= 1.0 + max(0, len(terms) - 35) / 100
+                ranked.append((score, sentence))
+        if not ranked:
+            return None
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        best = [sentence for score, sentence in ranked[:2] if score >= 0.35]
+        if not best:
+            return None
+        return "Relevant stored knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
+
     def respond(self, prompt, context):
         # Associations are internal context. Keep their trace in thoughts.log,
         # never append it to the user's conversational answer.
-        self.last_picker = self.pick(prompt)
+        self.last_picker = {"thoughts": context.get("thoughts", [])}
 
         if context.get("kind") == "calculation":
             result = context.get("result", {})
@@ -66,6 +111,10 @@ class SpeechProcessor:
         learned = self._learned_answer(prompt)
         if learned:
             return learned
+
+        knowledge = self._knowledge_answer(prompt)
+        if knowledge:
+            return knowledge
 
         text = self._normalise(prompt)
         greetings = {
