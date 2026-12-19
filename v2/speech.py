@@ -110,6 +110,9 @@ class SpeechProcessor:
             self._knowledge_cache = rows
             self._knowledge_index = {}
             for row_id, row in enumerate(rows):
+                # Conversation logs are an archive, not factual reference material.
+                if row.get("source") == "conversation":
+                    continue
                 sentence = str(row.get("text", "")).strip()
                 for term in set(self._normalise(sentence).split()):
                     self._knowledge_index.setdefault(term, set()).add(row_id)
@@ -138,6 +141,8 @@ class SpeechProcessor:
                 row_id = len(rows)
                 rows.append(item)
                 sentence = str(item.get("text", "")).strip()
+                if item.get("source") == "conversation":
+                    continue
                 for term in set(self._normalise(sentence).split()):
                     self._knowledge_index.setdefault(term, set()).add(row_id)
             self._knowledge_cache = rows
@@ -153,6 +158,8 @@ class SpeechProcessor:
                 self._knowledge_cache = rows
                 self._knowledge_index = {}
                 for row_id, row in enumerate(rows):
+                    if row.get("source") == "conversation":
+                        continue
                     for term in set(self._normalise(row.get("text", "")).split()):
                         self._knowledge_index.setdefault(term, set()).add(row_id)
         return self._knowledge_cache or []
@@ -163,9 +170,11 @@ class SpeechProcessor:
                    "does", "did", "is", "are", "was", "were", "the", "a",
                    "an", "of", "to", "in", "on", "for", "and", "or", "do",
                    "can", "could", "would", "should", "please", "tell", "me",
-                   "about", "explain", "define"}
+                   "about", "explain", "define", "you", "your", "yours",
+                   "yourself", "i", "im", "ive", "we", "our", "they", "them",
+                   "it", "its", "this", "that", "these", "those"}
         query -= ignored
-        if not query:
+        if len(query) < 2:
             return None
         rows = self._refresh_knowledge_index(DATA / "knowledge.jsonl")
 
