@@ -20,12 +20,11 @@ def discover(text: str, branch: str, window: int = 4, min_count: int = 1) -> int
             for other in words[i + 1:i + 1 + window]:
                 if word != other:
                     pairs[(word, other)] += 1
-    made = 0
-    for (left, right), count in pairs.items():
-        if count >= min_count:
-            net.connect(left, right, branch, weight=min(1.0, 0.35 + 0.15 * count))
-            made += 1
-    return made
+    selected = [(left, right) for (left, right), count in pairs.items() if count >= min_count]
+    if not selected:
+        return 0
+    strength = max(min(1.0, 0.35 + 0.15 * count) for (left, right), count in pairs.items() if count >= min_count)
+    return net.connect_many(selected, branch, weight=strength)
 
 
 def discover_cross_branch() -> int:
