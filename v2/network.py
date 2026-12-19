@@ -84,7 +84,7 @@ class AssociativeNetwork:
                     _atomic_json(child_nodes, {"nodes": {}})
         return nodes_path
 
-    def connect_many(self, pairs: Iterable[tuple[str, str]], branch: str,
+    def connect_many(self, pairs: Iterable[tuple], branch: str,
                      weight: float = 0.5) -> int:
         """Apply many same-branch edges with one branch load and one save."""
         branch = clean_path(branch) or "vocabulary_conversations"
