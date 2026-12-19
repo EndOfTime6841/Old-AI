@@ -15,8 +15,11 @@ class SpeechProcessor:
         self.last_picker = {"thoughts": []}
         self._training_cache = None
         self._training_signature = None
+        self._training_index = None
         self._knowledge_cache = None
         self._knowledge_signature = None
+        self._knowledge_index = None
+        self._knowledge_index_signature = None
 
     def pick(self, text):
         tokens = re.findall(r"[\w'-]+", str(text).lower())
@@ -57,14 +60,17 @@ class SpeechProcessor:
         question = self._normalise(prompt)
         if not question:
             return None
-        rows = self._jsonl_rows(DATA / "training_pairs.jsonl",
-                                "_training_cache", "_training_signature")
-        for pair in reversed(rows):
-            if self._normalise(pair.get("q", "")) == question:
+        path = DATA / "training_pairs.jsonl"
+        rows = self._jsonl_rows(path, "_training_cache", "_training_signature")
+        if self._training_index is None or self._training_index[0] != self._training_signature:
+            answers = {}
+            for pair in rows:
+                key = self._normalise(pair.get("q", ""))
                 answer = str(pair.get("a", "")).strip()
-                if answer:
-                    return answer
-        return None
+                if key and answer:
+                    answers[key] = answer
+            self._training_index = (self._training_signature, answers)
+        return self._training_index[1].get(question)
 
     def _knowledge_answer(self, prompt):
         query = set(self._normalise(prompt).split())
@@ -78,24 +84,34 @@ class SpeechProcessor:
             return None
         rows = self._jsonl_rows(DATA / "knowledge.jsonl",
                                 "_knowledge_cache", "_knowledge_signature")
+        if (self._knowledge_index is None or
+                self._knowledge_index_signature != self._knowledge_signature):
+            index = {}
+            for row_id, row in enumerate(rows):
+                sentence = str(row.get("text", "")).strip()
+                if not sentence:
+                    continue
+                for term in set(self._normalise(sentence).split()):
+                    index.setdefault(term, set()).add(row_id)
+            self._knowledge_index = index
+            self._knowledge_index_signature = self._knowledge_signature
+
+        candidates = set()
+        for term in query:
+            candidates.update(self._knowledge_index.get(term, ()))
         ranked = []
-        for row in rows:
-            sentence = str(row.get("text", "")).strip()
-            if not sentence:
-                continue
+        for row_id in candidates:
+            sentence = str(rows[row_id].get("text", "")).strip()
             terms = set(self._normalise(sentence).split())
             overlap = query & terms
-            if overlap:
-                score = len(overlap) / (len(query) ** 0.5)
-                score /= 1.0 + max(0, len(terms) - 35) / 100
-                ranked.append((score, sentence))
-        if not ranked:
-            return None
+            score = len(overlap) / (len(query) ** 0.5)
+            score /= 1.0 + max(0, len(terms) - 35) / 100
+            ranked.append((score, sentence))
         ranked.sort(key=lambda item: item[0], reverse=True)
         best = [sentence for score, sentence in ranked[:2] if score >= 0.35]
         if not best:
             return None
-        return "Relevant stored knowledge:\n" + "\n".join("- " + item[:500] for item in best)
+        return "Relevant stored knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
 
     def respond(self, prompt, context):
         # Associations are internal context. Keep their trace in thoughts.log,
