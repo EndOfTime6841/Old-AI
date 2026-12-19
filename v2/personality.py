@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +39,7 @@ def _load_profile():
     try:
         data = json.loads(PROFILE.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
-        data = dict(DEFAULT_PROFILE)
+        data = json.loads(json.dumps(DEFAULT_PROFILE))
     data.setdefault("traits", {})
     for trait in TRAITS:
         data["traits"].setdefault(trait, 0)
@@ -154,6 +155,42 @@ class PersonalityEngine:
             "daily_positive": positive_used + (points if accepted and points > 0 else 0),
             "daily_positive_cap": DAILY_POSITIVE_CAP,
         }
+
+    def observe_user_feedback(self, text):
+        """Adapt only to clear, direct style feedback; never infer from chat length."""
+        value = re.sub(r"[^a-z0-9 ]+", "", str(text).casefold()).strip()
+        rules = {
+            "verbosity": {
+                "negative": {"too verbose", "too long", "be shorter", "keep it brief", "more concise", "get to the point"},
+                "positive": {"more detail", "too brief", "expand that", "explain more"},
+            },
+            "humour": {
+                "negative": {"less humour", "less humor", "too many jokes", "stop joking"},
+                "positive": {"more dry humour", "more dry humor", "that was funny", "keep the dry humour"},
+            },
+            "formality": {
+                "negative": {"less formal", "too formal"},
+                "positive": {"more formal", "less casual"},
+            },
+            "curiosity": {
+                "negative": {"ask fewer questions", "stop asking questions"},
+                "positive": {"ask more questions", "show more curiosity"},
+            },
+            "warmth": {
+                "negative": {"less friendly", "stop flattering", "less enthusiasm"},
+                "positive": {"be friendlier", "more warmth"},
+            },
+            "directness": {
+                "negative": {"less direct", "soften the wording"},
+                "positive": {"be direct", "be more direct", "no unnecessary preamble"},
+            },
+        }
+        for trait, directions in rules.items():
+            if value in directions["positive"]:
+                return self.feedback(trait, "+", source="observed_user_feedback", detail=text)
+            if value in directions["negative"]:
+                return self.feedback(trait, "-", source="observed_user_feedback", detail=text)
+        return None
 
     def observe_interaction(self, user_text, response_text, source="console"):
         """Record a neutral interaction marker. It deliberately changes no reward."""
