@@ -20,7 +20,7 @@ PACKAGE_FILES = (
     "neural.py", "learning.py", "selftalk.py", "commands.py",
     "lifecycle.py", "legacy_commands.py", "updater.py",
     "brain_boot.py", "input.py", "thinking.py", "speech.py",
-    "execution.py", "calculations.py", "agent.py",
+    "execution.py", "calculations.py", "agent.py", "personality.py",
 )
 UPDATE_FILES = (("079.py", ROOT / "079.py"),) + tuple(
     (name, PACKAGE_DIR / name) for name in PACKAGE_FILES
