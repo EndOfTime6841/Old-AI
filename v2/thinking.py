@@ -21,7 +21,7 @@ class ThinkingProcessor:
         sentence=received.get("sentence")
         thoughts=["Input classified as a system command."]
         self._log(thoughts)
-        return {"intent":"command","thoughts":thoughts,"execution":execution}
+        return {"intent":"command","thoughts":thoughts}
     def think(self,text,received=None):
         received=received or self.parts["input"].receive(text)
         tokens=received["tokens"]
