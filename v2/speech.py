@@ -47,6 +47,8 @@ class SpeechProcessor:
                         continue
         except OSError:
             rows = []
+        # Keep the on-disk archive complete while bounding the in-memory retrieval cache.
+        rows = rows[-5000:]
         setattr(self, cache_name, rows)
         setattr(self, signature_name, signature)
         return rows
