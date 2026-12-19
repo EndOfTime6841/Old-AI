@@ -22,12 +22,27 @@ class ThinkingProcessor:
         thoughts=["Input classified as a system command."]
         self._log(thoughts)
         return {"intent":"command","thoughts":thoughts}
+    @staticmethod
+    def _topic_for(tokens):
+        words=set(tokens)
+        if words & {"calculate","equation","number","integer","fraction","sum","product","divide","multiply","addition","subtraction"}:
+            return "arithmetic"
+        if words & {"python","code","program","function","variable","loop","debug","computer","terminal","software"}:
+            return "computing"
+        if words & {"planet","star","space","rocket","whale","animal","biology","physics","chemistry","science","energy","gravity","force","cell","organism"}:
+            return "science"
+        return "general"
+
     def think(self,text,received=None):
         received=received or self.parts["input"].receive(text)
         tokens=received["tokens"]
         sentence=received.get("sentence")
-        context_graph=self.store.pick(tokens,topic="science",max_nodes=48,max_depth=3,sentence_no=sentence)
-        traces=["Input routed to thinking."]+context_graph["thoughts"]
+        preferred_topic=self._topic_for(tokens)
+        context_graph=self.store.pick(tokens,topic=preferred_topic,max_nodes=48,max_depth=3,sentence_no=sentence)
+        traces=["Input routed to thinking ("+preferred_topic+")."]+context_graph["thoughts"]
+        for relation in context_graph.get("relations",[]):
+            traces.append("Association: "+relation["source"]+" -> "+relation["target"]+
+                          " ("+str(relation.get("weight",1))+")")
         if received["intent"]=="calculation":
             result=self.parts["calculations"].calculate(text,sentence_no=sentence)
             traces+=self.parts["calculations"].last_picker.get("thoughts",[])
