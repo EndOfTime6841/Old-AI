@@ -95,7 +95,7 @@ class SpeechProcessor:
         best = [sentence for score, sentence in ranked[:2] if score >= 0.35]
         if not best:
             return None
-        return "Relevant stored knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
+        return "Relevant stored knowledge:\n" + "\n".join("- " + item[:500] for item in best)
 
     def respond(self, prompt, context):
         # Associations are internal context. Keep their trace in thoughts.log,
