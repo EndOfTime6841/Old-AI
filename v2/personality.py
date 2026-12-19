@@ -63,7 +63,7 @@ def _append(record):
             archive.unlink()
         SIGNALS.replace(archive)
     with SIGNALS.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\\n")
+        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
 
 
 class PersonalityEngine:
@@ -144,7 +144,7 @@ class PersonalityEngine:
                 state["negative"] = negative_used + abs(points)
             REWARD_STATE.parent.mkdir(parents=True, exist_ok=True)
             tmp = REWARD_STATE.with_suffix(".tmp")
-            tmp.write_text(json.dumps(state, indent=2) + "\\n", encoding="utf-8")
+            tmp.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
             tmp.replace(REWARD_STATE)
         _append({
             "time": now.isoformat(), "kind": "reward", "source": source,
