@@ -323,7 +323,7 @@ class SynapseStore:
         seed_words=[str(w).lower() for w in seeds if str(w).strip()]
         topic_order=self._topic_order(seed_words, topic)
         queue=deque((word,0) for word in seed_words)
-        seen={}; traces=[]
+        seen={}; traces=[]; relations=[]; relation_seen=set()
         # A single query may visit many nodes in the same sector. Keep each
         # sector's decoded JSON in memory and flush it only after traversal.
         file_cache=self._activation_cache
@@ -371,14 +371,24 @@ class SynapseStore:
             if depth<max_depth:
                 links=sorted(node.get("exit",[]),key=lambda x:int(x.get("weight",1)),reverse=True)
                 for link in links[:8]:
-                    queue.append((link.get("word",""),depth+1))
+                    target=str(link.get("word","")).lower()
+                    if not target:
+                        continue
+                    key=(word,target)
+                    if key not in relation_seen:
+                        relations.append({"source":word,"target":target,
+                                          "weight":int(link.get("weight",1)),
+                                          "relationship":link.get("relationship","associated_with")})
+                        relation_seen.add(key)
+                    queue.append((target,depth+1))
 
         # Cache activation metadata and flush every 20 retrievals.
         self._activation_dirty.update(dirty)
         self._activation_picks += 1
         if self._activation_picks >= 20:
             self.flush_activations()
-        return {"sentence":sentence_no,"nodes":list(seen.values()),"thoughts":traces}
+        return {"sentence":sentence_no,"nodes":list(seen.values()),
+                "relations":relations,"thoughts":traces}
     def stats(self):
         total=links=0
         for path in SYNAPSES.rglob("*.json"):
