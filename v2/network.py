@@ -88,12 +88,18 @@ class AssociativeNetwork:
                      weight: float = 0.5) -> int:
         """Apply many same-branch edges with one branch load and one save."""
         branch = clean_path(branch) or "vocabulary_conversations"
-        normalized = [(str(a).strip().lower(), str(b).strip().lower())
-                      for a, b in pairs if str(a).strip() and str(b).strip()]
+        normalized = []
+        for pair in pairs:
+            if len(pair) < 2:
+                continue
+            source, target = str(pair[0]).strip().lower(), str(pair[1]).strip().lower()
+            strength = float(pair[2]) if len(pair) > 2 else float(weight)
+            if source and target:
+                normalized.append((source, target, max(0.0, min(1.0, strength))))
         if not normalized:
             return 0
         nodes = self._load_nodes(branch)
-        missing = {word for pair in normalized for word in pair if word not in nodes}
+        missing = {word for source, target, _strength in normalized for word in (source, target) if word not in nodes}
         if missing:
             next_path = DATA / "next_id.json"
             state = _read(next_path, {"next_id": 1})
@@ -106,9 +112,8 @@ class AssociativeNetwork:
                 }
                 next_id += 1
             _atomic_json(next_path, {"next_id": next_id})
-        strength = max(0.0, min(1.0, float(weight)))
         changed = 0
-        for source, target in normalized:
+        for source, target, strength in normalized:
             if source == target:
                 continue
             a, b = nodes[source], nodes[target]
