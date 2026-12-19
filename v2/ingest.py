@@ -10,6 +10,8 @@ from .vocabboot import DATA, bootstrap
 from .brain_boot import SynapseStore
 import json
 
+_SYNAPSE_STORE = None
+
 def _topic(branch):
     value=str(branch or "").lower()
     if value.startswith("arithmetic"): return "arithmetic/operations/basic"
@@ -50,7 +52,10 @@ def ingest(text: str, branch: str = "vocabulary_conversations") -> dict:
         queue_path.write_text("", encoding="utf-8")
     state_path.write_text(json.dumps(state,ensure_ascii=False)+"\n",encoding="utf-8")
 
-    synapses = SynapseStore().ingest_text(text,_topic(branch))
+    global _SYNAPSE_STORE
+    if _SYNAPSE_STORE is None:
+        _SYNAPSE_STORE = SynapseStore()
+    synapses = _SYNAPSE_STORE.ingest_text(text,_topic(branch))
     log = DATA / "ingest_log.jsonl"
     with log.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps({"branch":branch,"tokens":len(tokens),"unique":len(unique),
