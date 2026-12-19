@@ -1,6 +1,7 @@
 """Boot and shared JSON synapse store for the modular 079 brain."""
 from __future__ import annotations
 import json, re, os, tempfile, threading
+from collections import deque
 from pathlib import Path
 from .vocabboot import DATA, bootstrap as base_bootstrap
 
@@ -311,7 +312,7 @@ class SynapseStore:
         sentence_no=self.current_sentence() if sentence_no is None else int(sentence_no)
         seed_words=[str(w).lower() for w in seeds if str(w).strip()]
         topic_order=self._topic_order(seed_words, topic)
-        queue=[(word,0) for word in seed_words]
+        queue=deque((word,0) for word in seed_words)
         seen={}; traces=[]
         # A single query may visit many nodes in the same sector. Keep each
         # sector's decoded JSON in memory and flush it only after traversal.
@@ -346,7 +347,7 @@ class SynapseStore:
             return None
 
         while queue and len(seen)<max_nodes:
-            word,depth=queue.pop(0)
+            word,depth=queue.popleft()
             if word in seen or depth>max_depth: continue
             found=locate_cached(word)
             if not found: continue
