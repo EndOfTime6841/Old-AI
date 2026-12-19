@@ -106,30 +106,30 @@ class WorkspaceAgent:
         if kind == "list":
             folder = _safe_path(action[1]) if action[1] != "." else WORKSPACE
             if not folder.is_dir():
-                return "Not a directory."
+                raise NotADirectoryError("Workspace directory not found.")
             names = sorted(p.name + ("/" if p.is_dir() else "") for p in folder.iterdir())
             return "\n".join(names) if names else "(workspace empty)"
         if kind == "read":
             path = _safe_path(action[1])
             if not path.is_file():
-                return "File not found."
+                raise FileNotFoundError("Workspace file not found.")
             if path.stat().st_size > MAX_READ:
-                return f"Read refused: file exceeds {MAX_READ} bytes."
+                raise ValueError(f"Read refused: file exceeds {MAX_READ} bytes.")
             return path.read_text(encoding="utf-8", errors="replace")
         if kind == "write":
             path = _safe_path(action[1])
             if len(action[2]) > 4000:
-                return "Write refused: content exceeds 4000 characters."
+                raise ValueError("Write refused: content exceeds 4000 characters.")
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
-                return "Write refused: file already exists; overwrite is not automatic."
+                raise FileExistsError("Write refused: file already exists; overwrite is not automatic.")
             temp = path.with_suffix(path.suffix + ".tmp")
             temp.write_text(action[2] + "\n", encoding="utf-8")
             temp.replace(path)
             return f"Created {path.relative_to(WORKSPACE)}."
         if kind == "calculate":
             return _calculate(action[1])
-        return "Unknown action; stopped."
+        raise ValueError("Unknown action; stopped.")
 
     def run(self, goal: str) -> str:
         goal = str(goal).strip()
