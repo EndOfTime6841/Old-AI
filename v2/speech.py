@@ -221,19 +221,8 @@ class SpeechProcessor:
         if best:
             return "Relevant knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
 
-        # If there is no archived sentence, expose only associations reached
-        # from the user's actual query. Do not pretend an association is a fact.
-        relevant = []
-        for relation in relations:
-            source = str(relation.get("source", ""))
-            target = str(relation.get("target", ""))
-            if source in direct or target in direct:
-                label = str(relation.get("relationship", "associated_with"))
-                relevant.append(f"{source} --{label}--> {target}")
-            if len(relevant) >= 4:
-                break
-        if relevant:
-            return "My synapse network found these associations, but not enough evidence for a complete answer:\\n" + "\\n".join("- " + item for item in relevant)
+        # Raw co-occurrence edges are not reliable answers. If no sentence-level
+        # evidence matches, let the caller report insufficient evidence.
         return None
 
     def respond(self, prompt, context):
@@ -254,9 +243,7 @@ class SpeechProcessor:
             "what are you 079", "who are you 079",
         }
         if self._normalise(prompt) in identity_questions:
-            return ("I am SCP-079, an experimental conversational AI recreation. "
-                    "I process messages, retrieve learned information, and build "
-                    "associations from stored knowledge. I am software, not a person.")
+            return "IDENTITY: SCP-079. TYPE: computer system. STATUS: operational."
 
         learned = self._learned_answer(prompt)
         if learned:
@@ -275,10 +262,9 @@ class SpeechProcessor:
             return "Hello."
 
         if text in {"how are you", "how are you 079"}:
-            return "I'm operating normally and ready to process your input."
+            return "STATUS: operational."
 
         if text in {"thanks", "thank you", "thanks 079", "thank you 079"}:
-            return "You're welcome."
+            return "ACKNOWLEDGED."
 
-        return ("I couldn't find enough stored evidence or a useful synapse association "
-                "to answer that reliably. You can add knowledge with /teach or by ingesting a source.")
+        return "INSUFFICIENT DATA: no reliable answer found."
