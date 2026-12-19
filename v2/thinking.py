@@ -1,6 +1,7 @@
 """Central coordinator: all subsystem results return through thinking."""
 from __future__ import annotations
 from .vocabboot import DATA
+from .brain_boot import GENERAL_WORDS
 
 class ThinkingProcessor:
     PRIORITY=1
@@ -37,8 +38,13 @@ class ThinkingProcessor:
         received=received or self.parts["input"].receive(text)
         tokens=received["tokens"]
         sentence=received.get("sentence")
-        preferred_topic=self._topic_for(tokens)
-        context_graph=self.store.pick(tokens,topic=preferred_topic,max_nodes=48,max_depth=3,sentence_no=sentence)
+        # Function words are structural language links, not useful factual
+        # retrieval seeds. Keep negation and content words in the activation set.
+        seeds=[word for word in tokens if word not in GENERAL_WORDS]
+        if not seeds:
+            seeds=tokens
+        preferred_topic=self._topic_for(seeds)
+        context_graph=self.store.pick(seeds,topic=preferred_topic,max_nodes=48,max_depth=3,sentence_no=sentence)
         traces=["Input routed to thinking ("+preferred_topic+")."]+context_graph["thoughts"]
         for relation in context_graph.get("relations",[]):
             traces.append("Association: "+relation["source"]+" -> "+relation["target"]+
