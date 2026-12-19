@@ -80,6 +80,7 @@ class CommandEngine:
         "knowledge | forget WORD | unteach WORD | neural | brain | stats | context | history | clear history | log | syntax\n"
         "self talk on/off/status/now | self talk interval 8..30 | /stop | /branch PATH\n"
         "goals | goal next | goal add TITLE | goal done ID | task DESCRIPTION | auto goal on/off/status/interval SECONDS\n"
+        "agent status | agent run GOAL (bounded workspace actions)\n"
         "auto on/off | auto edit on/off (preference only) | direct on/off (restricted file operations) | reward +/-N\n"
         "maintain | curiosity [status/run] | compress | benchmark\n"
         "lab on/off/files/inspect/results/read FILE/review/do TASK | candidate test | candidate upgrade confirm HASH\n"
