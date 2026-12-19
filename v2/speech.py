@@ -78,6 +78,10 @@ class SpeechProcessor:
         try:
             size = path.stat().st_size
         except OSError:
+            self._knowledge_cache = []
+            self._knowledge_index = {}
+            self._knowledge_file_size = 0
+            self._knowledge_file_tail = b""
             return []
         rebuild = self._knowledge_index is None or size < self._knowledge_file_size
         if not rebuild and self._knowledge_file_size:
