@@ -50,27 +50,78 @@ class AssociativeNetwork:
             branch = top + "/" + branch
         path = VOCAB / branch
         path.mkdir(parents=True, exist_ok=True)
-        _atomic_json(path / "index.json", _read(path / "index.json", {
-            "label": branch.rsplit("/", 1)[-1].replace("_", " ").title(),
-            "children": {}, "node_files": ["nodes.json"],
-        }))
-        _atomic_json(path / "nodes.json", _read(path / "nodes.json", {"nodes": {}}))
+        index_path = path / "index.json"
+        nodes_path = path / "nodes.json"
+        if not index_path.exists():
+            _atomic_json(index_path, {
+                "label": branch.rsplit("/", 1)[-1].replace("_", " ").title(),
+                "children": {}, "node_files": ["nodes.json"],
+            })
+        if not nodes_path.exists():
+            _atomic_json(nodes_path, {"nodes": {}})
         parent = VOCAB / top
         rel = branch[len(top):].strip("/")
         if rel:
             current = parent
             for segment in rel.split("/"):
-                index_path = current / "index.json"
-                index = _read(index_path, {"children": {}, "node_files": ["nodes.json"]})
-                index.setdefault("children", {})[segment] = {"path": str((current / segment).relative_to(VOCAB))}
-                _atomic_json(index_path, index)
+                parent_index = current / "index.json"
+                index = _read(parent_index, {"children": {}, "node_files": ["nodes.json"]})
+                children = index.setdefault("children", {})
+                if segment not in children:
+                    children[segment] = {"path": str((current / segment).relative_to(VOCAB))}
+                    _atomic_json(parent_index, index)
                 current = current / segment
                 current.mkdir(parents=True, exist_ok=True)
-                _atomic_json(current / "index.json", _read(current / "index.json", {
-                    "label": segment.replace("_", " ").title(), "children": {}, "node_files": ["nodes.json"]
-                }))
-                _atomic_json(current / "nodes.json", _read(current / "nodes.json", {"nodes": {}}))
-        return path / "nodes.json"
+                child_index = current / "index.json"
+                child_nodes = current / "nodes.json"
+                if not child_index.exists():
+                    _atomic_json(child_index, {
+                        "label": segment.replace("_", " ").title(),
+                        "children": {}, "node_files": ["nodes.json"],
+                    })
+                if not child_nodes.exists():
+                    _atomic_json(child_nodes, {"nodes": {}})
+        return nodes_path
+
+    def connect_many(self, pairs: Iterable[tuple[str, str]], branch: str,
+                     weight: float = 0.5) -> int:
+        """Apply many same-branch edges with one branch load and one save."""
+        branch = clean_path(branch) or "vocabulary_conversations"
+        normalized = [(str(a).strip().lower(), str(b).strip().lower())
+                      for a, b in pairs if str(a).strip() and str(b).strip()]
+        if not normalized:
+            return 0
+        nodes = self._load_nodes(branch)
+        missing = {word for pair in normalized for word in pair if word not in nodes}
+        if missing:
+            next_path = DATA / "next_id.json"
+            state = _read(next_path, {"next_id": 1})
+            next_id = int(state.get("next_id", 1))
+            now = time.time()
+            for word in sorted(missing):
+                nodes[word] = {
+                    "id": next_id, "name": word, "entry": {}, "exit": {},
+                    "created_at": now, "last_used": 0.0, "use_count": 0,
+                }
+                next_id += 1
+            _atomic_json(next_path, {"next_id": next_id})
+        strength = max(0.0, min(1.0, float(weight)))
+        changed = 0
+        for source, target in normalized:
+            if source == target:
+                continue
+            a, b = nodes[source], nodes[target]
+            target_id, source_id = str(b["id"]), str(a["id"])
+            old = float(a.setdefault("exit", {}).get(target_id, 0.0))
+            new = max(old, strength)
+            if new != old:
+                a["exit"][target_id] = new
+                b.setdefault("entry", {})[source_id] = max(
+                    float(b.setdefault("entry", {}).get(source_id, 0.0)), new)
+                changed += 1
+        if changed or missing:
+            self._save_nodes(branch, nodes)
+        return changed
 
     @staticmethod
     def _normalize_node(word: str, node: dict) -> dict:
