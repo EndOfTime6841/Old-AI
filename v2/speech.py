@@ -5,6 +5,7 @@ import json
 import re
 
 from .vocabboot import DATA
+from .personality import _load_profile
 
 
 class SpeechProcessor:
@@ -164,7 +165,7 @@ class SpeechProcessor:
                         self._knowledge_index.setdefault(term, set()).add(row_id)
         return self._knowledge_cache or []
 
-    def _knowledge_answer(self, prompt, context=None):
+    def _knowledge_answer(self, prompt, context=None, max_items=3):
         """Retrieve evidence through the activated synapse graph.
 
         The graph supplies query expansion; knowledge.jsonl remains the compact
@@ -217,7 +218,7 @@ class SpeechProcessor:
             score /= 1.0 + max(0, len(terms) - 35) / 100
             ranked.append((score, sentence))
         ranked.sort(key=lambda item: item[0], reverse=True)
-        best = [sentence for score, sentence in ranked[:3] if score >= 0.35]
+        best = [sentence for score, sentence in ranked[:max(1, min(5, int(max_items)))] if score >= 0.35]
         if best:
             return "Relevant knowledge:\n" + "\n".join("- " + item[:500] for item in best)
 
@@ -263,7 +264,11 @@ class SpeechProcessor:
         if learned:
             return learned
 
-        knowledge = self._knowledge_answer(prompt, context)
+        # The learned verbosity preference adjusts retrieval breadth, not factual standards.
+        traits = _load_profile().get("traits", {})
+        verbosity = max(-5, min(5, int(traits.get("verbosity", 0))))
+        max_items = max(1, min(3, 2 + (1 if verbosity >= 3 else -1 if verbosity <= -3 else 0)))
+        knowledge = self._knowledge_answer(prompt, context, max_items=max_items)
         if knowledge:
             return knowledge
 
