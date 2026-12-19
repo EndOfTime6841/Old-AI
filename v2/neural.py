@@ -17,6 +17,7 @@ def train(text,branch=None,source="ingest"):
 def activate(text,limit=8):
     store=SynapseStore()
     result=store.pick(re.findall(r"[\\w'-]+",str(text).lower()),max_nodes=max(8,int(limit)*4),max_depth=2)
+    store.flush_activations()
     return {"synapses":[{"word":x["word"],"score":1} for x in result["nodes"][:limit]]}
 
 def status(refresh=False):
