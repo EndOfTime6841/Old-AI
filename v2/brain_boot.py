@@ -168,8 +168,8 @@ class SynapseStore:
         # last word of one sentence to the first word of the next.
         pairs=set()
         sentence_tokens = [
-            list(dict.fromkeys(re.findall(r"[\\w'-]+", part.lower(), re.UNICODE)))
-            for part in re.split(r"(?<=[.!?])\\s+|\\n+", str(text))
+            list(dict.fromkeys(re.findall(r"[\w'-]+", part.lower(), re.UNICODE)))
+            for part in re.split(r"(?<=[.!?])\s+|\n+", str(text))
         ]
         for sentence_words in sentence_tokens:
             for index, left in enumerate(sentence_words):
