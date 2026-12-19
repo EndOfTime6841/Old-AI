@@ -163,16 +163,94 @@ A conclusion should follow from the available evidence and reasoning.
 def seed_basic_knowledge():
     """Load the offline starter corpus once, without reseeding on every launch."""
     bootstrap()
+BASIC_ENGLISH = """\
+English uses word order and grammar to express meaning.
+A sentence usually contains a subject and a predicate.
+The subject tells who or what the sentence is about.
+The predicate tells what the subject does or what the subject is like.
+A noun names a person, place, thing, or idea.
+A pronoun can replace a noun.
+A verb expresses an action, event, or state.
+An adjective describes a noun.
+An adverb can describe a verb, adjective, or another adverb.
+A determiner helps identify a noun.
+A preposition expresses a relationship such as place, time, direction, or cause.
+A conjunction joins words, phrases, or clauses.
+An article is a type of determiner; the, a, and an are English articles.
+The word a is used before a singular count noun beginning with a consonant sound.
+The word an is used before a singular count noun beginning with a vowel sound.
+The word the refers to a specific or already identified person or thing.
+The verb be has forms am, is, are, was, and were.
+Use am with the subject I in the present tense.
+Use is with a singular third-person subject in the present tense.
+Use are with you and plural subjects in the present tense.
+Use was for a singular past-tense subject, except you.
+Use were for you and plural past-tense subjects.
+The verb have has the present forms have and has, and the past form had.
+Use has with a singular third-person subject in the present tense.
+Use have with I, you, we, and they in the present tense.
+English statements commonly use subject, verb, and object order.
+In the sentence Birds eat seeds, birds is the subject, eat is the verb, and seeds is the object.
+An object receives the action of a verb.
+A question asks for information or confirmation.
+A yes-or-no question often begins with an auxiliary verb.
+A question word can ask about a person, thing, place, time, reason, or manner.
+Who asks about a person.
+What asks about a thing, action, or information.
+Where asks about a place.
+When asks about a time.
+Why asks for a reason.
+How asks about a method, condition, or manner.
+Which asks someone to choose from a known set.
+In a question with do, does, or did, the main verb usually uses its base form.
+Use does with he, she, or it in a present-tense question.
+Use do with I, you, we, and they in a present-tense question.
+Use did to form many past-tense questions.
+A negative sentence can use not after an auxiliary verb.
+The word not expresses negation.
+The word and joins items or ideas.
+The word but introduces a contrast.
+The word because introduces a reason.
+The word if introduces a condition.
+The word then can mark a result or a later event.
+A statement usually ends with a full stop.
+A direct question usually ends with a question mark.
+An exclamation mark can show strong emphasis.
+A greeting is a conventional expression used when meeting someone.
+Hello and hi are common English greetings.
+Goodbye is a conventional expression used when parting.
+Please is used to make a request more polite.
+Thank you expresses gratitude.
+A response is an answer or reaction to something said or done.
+A definition explains the meaning of a word or expression.
+A synonym is a word with a similar meaning to another word.
+An antonym is a word with an opposite meaning to another word.
+The meaning of a word depends partly on its context.
+The same word can have different meanings in different contexts.
+A sentence is not necessarily true just because it is grammatically correct.
+Grammar describes how words combine; it does not prove that a statement is true.
+""";
+
+def seed_basic_knowledge():
+    """Versioned offline language foundation, added once and upgraded safely."""
+    bootstrap()
     marker = DATA / "basic_knowledge_seeded.json"
-    if marker.exists():
-        return {"seeded": False, "reason": "already_seeded"}
+    try:
+        state = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        state = {}
+    version = int(state.get("version", 0))
+    if version >= 2:
+        return {"seeded": False, "reason": "already_seeded", "version": version}
+    additions = BASIC_STARTER if version < 1 else ""
+    additions = (additions + "\n" + BASIC_ENGLISH).strip()
     vocab = DATA / "vocab_corpus.txt"
     vocab.parent.mkdir(parents=True, exist_ok=True)
     with vocab.open("a", encoding="utf-8") as handle:
-        handle.write("\n" + BASIC_STARTER + "\n")
-    added, graph = _save_knowledge(BASIC_STARTER, "built-in basic knowledge")
-    marker.write_text(json.dumps({"version": 1, "sentences": added}, ensure_ascii=False) + "\n", encoding="utf-8")
-    return {"seeded": True, "sentences": added, "graph": graph}
+        handle.write("\n" + additions + "\n")
+    added, graph = _save_knowledge(additions, "built-in English language foundations")
+    marker.write_text(json.dumps({"version": 2, "sentences": added}, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"seeded": True, "version": 2, "sentences": added, "graph": graph}
 
 
 def store_chat(text):
