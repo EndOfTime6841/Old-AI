@@ -51,7 +51,7 @@ class ThinkingProcessor:
             self._log(traces+["Speech subsystem prepared response."])
             return response
         response=self.parts["speech"].respond(text,{"kind":"associations","nodes":context_graph["nodes"],
-            "general_nodes":[],"thoughts":traces})
+            "relations":context_graph.get("relations",[]),"general_nodes":[],"thoughts":traces})
         self._log(traces+["Speech subsystem prepared response."])
         return response
     def log_thought(self,items):
