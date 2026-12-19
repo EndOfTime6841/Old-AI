@@ -12,6 +12,7 @@ from .vocabboot import DATA, bootstrap
 
 PROFILE = DATA / "personality.json"
 SIGNALS = DATA / "signals.jsonl"
+REWARD_STATE = DATA / "reward_state.json"
 LOG_LIMIT = 2 * 1024 * 1024
 DAILY_POSITIVE_CAP = 6
 DAILY_NEGATIVE_CAP = 9
@@ -110,23 +111,19 @@ class PersonalityEngine:
         points = grades[grade]
         now = _now()
         day = now.date().isoformat()
-        records = []
-        if SIGNALS.exists():
-            try:
-                for line in SIGNALS.read_text(encoding="utf-8").splitlines()[-1000:]:
-                    item = json.loads(line)
-                    if item.get("kind") == "reward" and item.get("accepted"):
-                        records.append(item)
-            except (OSError, ValueError, TypeError):
-                records = []
-        today = [x for x in records if str(x.get("time", "")).startswith(day)]
-        positive_used = sum(max(0, int(x.get("points", 0))) for x in today)
-        negative_used = sum(abs(min(0, int(x.get("points", 0)))) for x in today)
-        recent_positive = [
-            x for x in records
-            if int(x.get("points", 0)) > 0
-            and now.timestamp() - datetime.fromisoformat(x["time"]).timestamp() < 600
+        try:
+            state = json.loads(REWARD_STATE.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            state = {}
+        if state.get("day") != day:
+            state = {"day": day, "positive": 0, "negative": 0, "positive_times": []}
+        state.setdefault("positive_times", [])
+        state["positive_times"] = [
+            stamp for stamp in state["positive_times"]
+            if now.timestamp() - float(stamp) < 600
         ]
+        positive_used = int(state.get("positive", 0))
+        negative_used = int(state.get("negative", 0))
         accepted = True
         reason = "accepted"
         if source in ("self_talk", "idle", "background_loop"):
@@ -135,12 +132,20 @@ class PersonalityEngine:
             accepted, reason = False, "daily positive reward cap reached"
         elif points < 0 and negative_used + abs(points) > DAILY_NEGATIVE_CAP:
             accepted, reason = False, "daily negative signal cap reached"
-        elif points > 0 and len(recent_positive) >= POSITIVE_WINDOW_CAP:
+        elif points > 0 and len(state["positive_times"]) >= POSITIVE_WINDOW_CAP:
             accepted, reason = False, "positive signal rate limit reached"
-        elif points > 0 and now.timestamp() - self._last_positive < POSITIVE_COOLDOWN:
+        elif points > 0 and state["positive_times"] and now.timestamp() - float(state["positive_times"][-1]) < POSITIVE_COOLDOWN:
             accepted, reason = False, "positive signal cooldown"
-        if accepted and points > 0:
-            self._last_positive = now.timestamp()
+        if accepted:
+            if points > 0:
+                state["positive"] = positive_used + points
+                state["positive_times"].append(now.timestamp())
+            elif points < 0:
+                state["negative"] = negative_used + abs(points)
+            REWARD_STATE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = REWARD_STATE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(state, indent=2) + "\\n", encoding="utf-8")
+            tmp.replace(REWARD_STATE)
         _append({
             "time": now.isoformat(), "kind": "reward", "source": source,
             "grade": grade, "points": points if accepted else 0,
