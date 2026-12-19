@@ -86,17 +86,17 @@ class WorkspaceAgent:
         low = text.lower()
         if low in {"list files", "show files", "inspect workspace", "inspect my workspace"}:
             return [("list", ".")]
-        match = re.fullmatch(r"(?:read|open)\\s+(.+)", text, re.I)
+        match = re.fullmatch(r"(?:read|open)\s+(.+)", text, re.I)
         if match:
             return [("read", match.group(1))]
-        match = re.fullmatch(r"(?:create|write)\\s+(?:a\\s+)?(?:note|file)\\s+([\\w.-]+)\\s+(?:saying|containing)\\s+(.+)", text, re.I)
+        match = re.fullmatch(r"(?:create|write)\s+(?:a\s+)?(?:note|file)\s+([\w.-]+)\s+(?:saying|containing)\s+(.+)", text, re.I)
         if match:
             return [("write", match.group(1), match.group(2))]
-        match = re.fullmatch(r"(?:calculate|compute)\\s+(.+)", text, re.I)
+        match = re.fullmatch(r"(?:calculate|compute)\s+(.+)", text, re.I)
         if match:
             return [("calculate", match.group(1))]
         # A small multi-step plan: list the workspace, then inspect a named file.
-        match = re.fullmatch(r"(?:list files|inspect workspace)\\s+and\\s+(?:read|open)\\s+(.+)", text, re.I)
+        match = re.fullmatch(r"(?:list files|inspect workspace)\s+and\s+(?:read|open)\s+(.+)", text, re.I)
         if match:
             return [("list", "."), ("read", match.group(1))]
         return None
@@ -108,7 +108,7 @@ class WorkspaceAgent:
             if not folder.is_dir():
                 return "Not a directory."
             names = sorted(p.name + ("/" if p.is_dir() else "") for p in folder.iterdir())
-            return "\\n".join(names) if names else "(workspace empty)"
+            return "\n".join(names) if names else "(workspace empty)"
         if kind == "read":
             path = _safe_path(action[1])
             if not path.is_file():
@@ -124,7 +124,7 @@ class WorkspaceAgent:
             if path.exists():
                 return "Write refused: file already exists; overwrite is not automatic."
             temp = path.with_suffix(path.suffix + ".tmp")
-            temp.write_text(action[2] + "\\n", encoding="utf-8")
+            temp.write_text(action[2] + "\n", encoding="utf-8")
             temp.replace(path)
             return f"Created {path.relative_to(WORKSPACE)}."
         if kind == "calculate":
@@ -163,4 +163,4 @@ class WorkspaceAgent:
             lines.append(str(record["result"]))
         lines.append("")
         lines.append(f"AGENT {status}.")
-        return "\\n".join(lines)
+        return "\n".join(lines)
