@@ -65,7 +65,19 @@ def topic_file(topic):
 class SynapseStore:
     def __init__(self):
         self._location_cache = None
+        self._activation_cache = {}
+        self._activation_dirty = set()
+        self._activation_picks = 0
         self.boot()
+
+    def flush_activations(self):
+        """Persist deferred activation metadata in bounded batches."""
+        for path in tuple(self._activation_dirty):
+            data = self._activation_cache.get(path)
+            if data is not None:
+                _write(path, data)
+        self._activation_dirty.clear()
+        self._activation_picks = 0
     def boot(self):
         global _STORE_BOOTSTRAPPED
         with _STORE_BOOT_LOCK:
@@ -271,6 +283,7 @@ class SynapseStore:
                 return path, topic, data
         return None
     def add(self,word,topic="general",relationship=""):
+        self.flush_activations()
         word=str(word).strip().lower()
         if not word: return None
         found=self._locate(word)
@@ -282,6 +295,7 @@ class SynapseStore:
         self._location_cache = None
         return node
     def connect(self,source,target,topic="general",weight=1,relationship=""):
+        self.flush_activations()
         a=self.add(source,topic); self.add(target,topic)
         found=self._locate(a["word"]); path,sector,data=found
         node=data["nodes"][a["word"]]
@@ -301,7 +315,7 @@ class SynapseStore:
         seen={}; traces=[]
         # A single query may visit many nodes in the same sector. Keep each
         # sector's decoded JSON in memory and flush it only after traversal.
-        file_cache={}
+        file_cache=self._activation_cache
         dirty=set()
         if self._location_cache is None:
             self._rebuild_location_cache()
@@ -348,10 +362,11 @@ class SynapseStore:
                 for link in links[:8]:
                     queue.append((link.get("word",""),depth+1))
 
-        # Atomic persistence is retained, but done once per touched sector
-        # rather than once per activated synapse.
-        for path in dirty:
-            _write(path,file_cache[path])
+        # Cache activation metadata and flush every 20 retrievals.
+        self._activation_dirty.update(dirty)
+        self._activation_picks += 1
+        if self._activation_picks >= 20:
+            self.flush_activations()
         return {"sentence":sentence_no,"nodes":list(seen.values()),"thoughts":traces}
     def stats(self):
         total=links=0
