@@ -50,7 +50,7 @@ def _load_profile():
 def _save_profile(data):
     PROFILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = PROFILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(PROFILE)
 
 
