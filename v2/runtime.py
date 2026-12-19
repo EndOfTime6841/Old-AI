@@ -13,6 +13,7 @@ def run() -> None:
     talk.set_interval(engine.config.get("self_talk_interval",30))
     if engine.config.get("self_talk_enabled", True):
         talk.start()
+    maintenance_turns=0
     print("SCP-079 TREE ONLINE")
     print("Modular synapse network + five cognitive subsystems")
     print("Type /help for commands. /stop immediately stops self-talk.")
@@ -50,7 +51,8 @@ def run() -> None:
             continue
         if result=="__EXIT__":
             print("SCP-079 OFFLINE"); break
-        if engine.config.get("auto"):
+        maintenance_turns += 1
+        if engine.config.get("auto") and maintenance_turns % 10 == 0:
             try:
                 from .lifecycle import maintain
                 maintenance=maintain(auto=True,max_research=1)
@@ -60,3 +62,7 @@ def run() -> None:
         if result: print("079:",result)
     engine.stop_auto_goals()
     talk.close()
+    try:
+        engine.brain["thinking"].store.flush_activations()
+    except Exception as exc:
+        print("[079] Activation flush warning:", type(exc).__name__, exc)
