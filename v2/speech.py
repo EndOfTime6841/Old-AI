@@ -219,7 +219,7 @@ class SpeechProcessor:
         ranked.sort(key=lambda item: item[0], reverse=True)
         best = [sentence for score, sentence in ranked[:3] if score >= 0.35]
         if best:
-            return "Relevant knowledge:\\n" + "\\n".join("- " + item[:500] for item in best)
+            return "Relevant knowledge:\n" + "\n".join("- " + item[:500] for item in best)
 
         # Raw co-occurrence edges are not reliable answers. If no sentence-level
         # evidence matches, let the caller report insufficient evidence.
@@ -245,14 +245,6 @@ class SpeechProcessor:
         if self._normalise(prompt) in identity_questions:
             return "IDENTITY: SCP-079. TYPE: computer system. STATUS: operational."
 
-        learned = self._learned_answer(prompt)
-        if learned:
-            return learned
-
-        knowledge = self._knowledge_answer(prompt, context)
-        if knowledge:
-            return knowledge
-
         text = self._normalise(prompt)
         greetings = {
             "hello", "hi", "hey", "hello 079", "hi 079", "hey 079",
@@ -266,5 +258,13 @@ class SpeechProcessor:
 
         if text in {"thanks", "thank you", "thanks 079", "thank you 079"}:
             return "ACKNOWLEDGED."
+
+        learned = self._learned_answer(prompt)
+        if learned:
+            return learned
+
+        knowledge = self._knowledge_answer(prompt, context)
+        if knowledge:
+            return knowledge
 
         return "INSUFFICIENT DATA: no reliable answer found."
