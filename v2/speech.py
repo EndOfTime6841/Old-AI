@@ -274,7 +274,11 @@ class SpeechProcessor:
         if text in greetings:
             return "Hello."
 
+        if text in {"how are you", "how are you 079"}:
+            return "I'm operating normally and ready to process your input."
+
         if text in {"thanks", "thank you", "thanks 079", "thank you 079"}:
             return "You're welcome."
 
-        return "I don't have a reliable answer for that yet. You can teach me with: teach QUESTION | ANSWER"
+        return ("I couldn't find enough stored evidence or a useful synapse association "
+                "to answer that reliably. You can add knowledge with /teach or by ingesting a source.")
