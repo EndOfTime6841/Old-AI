@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import deque
 import time
 from pathlib import Path
 from typing import Iterable
@@ -236,7 +237,7 @@ class AssociativeNetwork:
     def activate(self, seeds: Iterable[str], primary_branch: str,
                  max_nodes: int = 40, max_depth: int = 3) -> list[dict]:
         """Spread bounded activation through weighted outgoing synapses."""
-        queue = [(word.lower(), primary_branch, 1.0, 0) for word in seeds]
+        queue = deque((word.lower(), primary_branch, 1.0, 0) for word in seeds)
         visited: dict[int, dict] = {}
         branch_cache = {}
         changed_branches = set()
@@ -245,7 +246,7 @@ class AssociativeNetwork:
         for link in cross:
             cross_by_id.setdefault(int(link["from"]), []).append(link)
         while queue and len(visited) < max_nodes:
-            word, branch, activation, depth = queue.pop(0)
+            word, branch, activation, depth = queue.popleft()
             if branch not in branch_cache:
                 branch_cache[branch] = self._load_nodes(branch)
             node = branch_cache[branch].get(word)
