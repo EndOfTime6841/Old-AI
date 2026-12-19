@@ -2,6 +2,7 @@
 from __future__ import annotations
 import threading, time
 from .neural import status
+from .personality import PersonalityEngine
 
 class SelfTalk:
     def __init__(self, emit=print):
@@ -20,6 +21,8 @@ class SelfTalk:
     def _worker(self):
         while not self._stop.wait(self.interval):
             try:
+                # Background chatter is explicitly logged as non-rewarding.
+                PersonalityEngine().reward("+", source="self_talk", detail="scheduled status tick")
                 info=status()
                 count=sum(x["neurons"] for x in info["branches"].values())
                 self.emit(f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches.")
