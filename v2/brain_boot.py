@@ -188,7 +188,6 @@ class SynapseStore:
 
         for path in dirty:
             _write(path,file_cache[path])
-        self._location_cache=None
         return {"words":len(set(words)),"synapses":len(pairs),"sentence":number}
     def _load(self,topic):
         path=topic_file(topic); data=_read(path,{"version":1,"sector":str(topic),"nodes":{}})
@@ -285,6 +284,7 @@ class SynapseStore:
         return None
     def add(self,word,topic="general",relationship=""):
         self.flush_activations()
+        self._activation_cache.clear()
         word=str(word).strip().lower()
         if not word: return None
         found=self._locate(word)
@@ -297,6 +297,7 @@ class SynapseStore:
         return node
     def connect(self,source,target,topic="general",weight=1,relationship=""):
         self.flush_activations()
+        self._activation_cache.clear()
         a=self.add(source,topic); self.add(target,topic)
         found=self._locate(a["word"]); path,sector,data=found
         node=data["nodes"][a["word"]]
