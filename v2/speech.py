@@ -208,6 +208,15 @@ class SpeechProcessor:
                 result.get("error", "invalid expression")
             )
 
+        identity_questions = {
+            "what are you", "who are you", "what is 079", "who is 079",
+            "what are you 079", "who are you 079",
+        }
+        if self._normalise(prompt) in identity_questions:
+            return ("I am SCP-079, an experimental conversational AI recreation. "
+                    "I process messages, retrieve learned information, and build "
+                    "associations from stored knowledge. I am software, not a person.")
+
         learned = self._learned_answer(prompt)
         if learned:
             return learned
