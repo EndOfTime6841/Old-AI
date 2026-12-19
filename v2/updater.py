@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -35,13 +36,12 @@ def update_all() -> str:
     PACKAGE_DIR.mkdir(parents=True, exist_ok=True)
     changed: list[tuple[str, Path, bytes]] = []
 
-    for remote_name, destination in UPDATE_FILES:
+    def fetch_one(item):
+        remote_name, destination = item
         url = f"{RAW_ROOT}/{remote_name}" if remote_name == "079.py" else f"{RAW_ROOT}/v2/{remote_name}"
-        request = urllib.request.Request(
-            url, headers={"User-Agent": "SCP-079-updater"}
-        )
+        request = urllib.request.Request(url, headers={"User-Agent": "SCP-079-updater"})
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=15) as response:
                 payload = response.read()
         except (OSError, urllib.error.URLError) as exc:
             raise RuntimeError(
@@ -53,6 +53,21 @@ def update_all() -> str:
                 f"Update stopped: GitHub returned an empty {remote_name}. "
                 "No installed files were changed."
             )
+        return remote_name, destination, payload
+
+    fetched = []
+    # Four workers limit network pressure while avoiding 22 sequential waits.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(fetch_one, item) for item in UPDATE_FILES]
+        try:
+            for future in as_completed(futures):
+                fetched.append(future.result())
+        except Exception:
+            for future in futures:
+                future.cancel()
+            raise
+
+    for remote_name, destination, payload in fetched:
         if not destination.exists() or destination.read_bytes() != payload:
             changed.append((remote_name, destination, payload))
 
