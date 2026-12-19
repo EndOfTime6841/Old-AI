@@ -20,6 +20,7 @@ class SpeechProcessor:
         self._knowledge_signature = None
         self._knowledge_index = None
         self._knowledge_index_signature = None
+        self._knowledge_file_size = 0
 
     def pick(self, text):
         tokens = re.findall(r"[\w'-]+", str(text).lower())
@@ -72,6 +73,64 @@ class SpeechProcessor:
             self._training_index = (self._training_signature, answers)
         return self._training_index[1].get(question)
 
+    def _refresh_knowledge_index(self, path):
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return []
+        rebuild = self._knowledge_index is None or size < self._knowledge_file_size
+        if rebuild:
+            rows = []
+            try:
+                with path.open("r", encoding="utf-8") as handle:
+                    for line in handle:
+                        try:
+                            item = json.loads(line)
+                            if isinstance(item, dict):
+                                rows.append(item)
+                        except (ValueError, TypeError):
+                            continue
+            except OSError:
+                rows = []
+            rows = rows[-5000:]
+            self._knowledge_cache = rows
+            self._knowledge_index = {}
+            for row_id, row in enumerate(rows):
+                sentence = str(row.get("text", "")).strip()
+                for term in set(self._normalise(sentence).split()):
+                    self._knowledge_index.setdefault(term, set()).add(row_id)
+            self._knowledge_file_size = size
+        elif size > self._knowledge_file_size:
+            try:
+                with path.open("rb") as handle:
+                    handle.seek(self._knowledge_file_size)
+                    appended = handle.read().decode("utf-8", errors="replace")
+            except OSError:
+                appended = ""
+            rows = self._knowledge_cache or []
+            for line in appended.splitlines():
+                try:
+                    item = json.loads(line)
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(item, dict):
+                    continue
+                row_id = len(rows)
+                rows.append(item)
+                sentence = str(item.get("text", "")).strip()
+                for term in set(self._normalise(sentence).split()):
+                    self._knowledge_index.setdefault(term, set()).add(row_id)
+            self._knowledge_cache = rows
+            self._knowledge_file_size = size
+            if len(rows) > 5000:
+                rows = rows[-5000:]
+                self._knowledge_cache = rows
+                self._knowledge_index = {}
+                for row_id, row in enumerate(rows):
+                    for term in set(self._normalise(row.get("text", "")).split()):
+                        self._knowledge_index.setdefault(term, set()).add(row_id)
+        return self._knowledge_cache or []
+
     def _knowledge_answer(self, prompt):
         query = set(self._normalise(prompt).split())
         ignored = {"what", "who", "why", "how", "where", "when", "which",
@@ -82,19 +141,7 @@ class SpeechProcessor:
         query -= ignored
         if not query:
             return None
-        rows = self._jsonl_rows(DATA / "knowledge.jsonl",
-                                "_knowledge_cache", "_knowledge_signature")
-        if (self._knowledge_index is None or
-                self._knowledge_index_signature != self._knowledge_signature):
-            index = {}
-            for row_id, row in enumerate(rows):
-                sentence = str(row.get("text", "")).strip()
-                if not sentence:
-                    continue
-                for term in set(self._normalise(sentence).split()):
-                    index.setdefault(term, set()).add(row_id)
-            self._knowledge_index = index
-            self._knowledge_index_signature = self._knowledge_signature
+        rows = self._refresh_knowledge_index(DATA / "knowledge.jsonl")
 
         candidates = set()
         for term in query:
