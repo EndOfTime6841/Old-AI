@@ -21,6 +21,7 @@ class SpeechProcessor:
         self._knowledge_index = None
         self._knowledge_index_signature = None
         self._knowledge_file_size = 0
+        self._knowledge_file_tail = b""
 
     def pick(self, text):
         tokens = re.findall(r"[\w'-]+", str(text).lower())
@@ -79,6 +80,15 @@ class SpeechProcessor:
         except OSError:
             return []
         rebuild = self._knowledge_index is None or size < self._knowledge_file_size
+        if not rebuild and self._knowledge_file_size:
+            try:
+                with path.open("rb") as handle:
+                    handle.seek(max(0, self._knowledge_file_size - 64))
+                    previous_tail = handle.read(self._knowledge_file_size - max(0, self._knowledge_file_size - 64))
+                if previous_tail != self._knowledge_file_tail:
+                    rebuild = True
+            except OSError:
+                rebuild = True
         if rebuild:
             rows = []
             try:
@@ -100,6 +110,12 @@ class SpeechProcessor:
                 for term in set(self._normalise(sentence).split()):
                     self._knowledge_index.setdefault(term, set()).add(row_id)
             self._knowledge_file_size = size
+            try:
+                with path.open("rb") as handle:
+                    handle.seek(max(0, size - 64))
+                    self._knowledge_file_tail = handle.read()
+            except OSError:
+                self._knowledge_file_tail = b""
         elif size > self._knowledge_file_size:
             try:
                 with path.open("rb") as handle:
@@ -122,6 +138,12 @@ class SpeechProcessor:
                     self._knowledge_index.setdefault(term, set()).add(row_id)
             self._knowledge_cache = rows
             self._knowledge_file_size = size
+            try:
+                with path.open("rb") as handle:
+                    handle.seek(max(0, size - 64))
+                    self._knowledge_file_tail = handle.read()
+            except OSError:
+                self._knowledge_file_tail = b""
             if len(rows) > 5000:
                 rows = rows[-5000:]
                 self._knowledge_cache = rows
