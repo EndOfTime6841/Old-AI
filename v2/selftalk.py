@@ -25,11 +25,13 @@ class SelfTalk:
                 count=sum(x["neurons"] for x in info["branches"].values())
                 message=f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches."
                 with self._pending_lock:
-                    self._pending.append(message)
+                    # Coalesce stale status ticks; never replay a backlog of chatter.
+                    self._pending=[message]
             except Exception as exc:
                 # A background maintenance failure must not kill the interactive process.
                 with self._pending_lock:
                     self._pending.append(f"[079 self-talk warning] {type(exc).__name__}: {exc}")
+                    self._pending=self._pending[-3:]
     def drain(self):
         """Emit queued background messages only when the console is not being typed into."""
         with self._pending_lock:
