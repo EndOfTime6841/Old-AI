@@ -2,7 +2,6 @@
 from __future__ import annotations
 import threading, time
 from .neural import status
-from .personality import PersonalityEngine
 
 class SelfTalk:
     def __init__(self, emit=print):
