@@ -254,8 +254,10 @@ class SpeechProcessor:
         if text in greetings:
             return "Hello."
 
-        if text in {"how are you", "how are you 079"}:
-            return "STATUS: operational."
+        if text in {"how are you", "how are you 079", "you good", "are you good",
+                    "are you doing okay", "are you doing ok", "doing okay", "doing ok",
+                    "so good", "so are you good", "you doing good"}:
+            return "Operational. No faults reported."
 
         if text in {"thanks", "thank you", "thanks 079", "thank you 079"}:
             return "ACKNOWLEDGED."
