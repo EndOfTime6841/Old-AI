@@ -8,6 +8,7 @@ class SelfTalk:
     def __init__(self, emit=print):
         self.emit=emit; self.interval=30; self._stop=threading.Event()
         self._thread=None; self.enabled=False
+        self._pending=[]; self._pending_lock=threading.Lock()
     def set_interval(self, seconds):
         value=int(seconds)
         if not 8 <= value <= 30: raise ValueError("Self-talk interval must be between 8 and 30 seconds.")
@@ -21,14 +22,23 @@ class SelfTalk:
     def _worker(self):
         while not self._stop.wait(self.interval):
             try:
-                # Background chatter is explicitly logged as non-rewarding.
-                PersonalityEngine().reward("+", source="self_talk", detail="scheduled status tick")
                 info=status()
                 count=sum(x["neurons"] for x in info["branches"].values())
-                self.emit(f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches.")
+                message=f"[079 self-talk] Network check: {count} synapse nodes across {len(info['branches'])} branches."
+                with self._pending_lock:
+                    self._pending.append(message)
             except Exception as exc:
                 # A background maintenance failure must not kill the interactive process.
-                self.emit(f"[079 self-talk warning] {type(exc).__name__}: {exc}")
+                with self._pending_lock:
+                    self._pending.append(f"[079 self-talk warning] {type(exc).__name__}: {exc}")
+    def drain(self):
+        """Emit queued background messages only when the console is not being typed into."""
+        with self._pending_lock:
+            messages=self._pending[:]
+            self._pending.clear()
+        for message in messages:
+            self.emit(message)
+        return len(messages)
     def stop(self):
         self._stop.set(); self.enabled=False
         if self._thread and self._thread is not threading.current_thread():
