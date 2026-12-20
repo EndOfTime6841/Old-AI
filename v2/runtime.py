@@ -22,6 +22,7 @@ def run() -> None:
         try: line=input("\nYou: ").strip()
         except (EOFError,KeyboardInterrupt):
             print("\nSCP-079 OFFLINE"); break
+        talk.drain()
         if not line: continue
         try: result=engine.dispatch(line)
         except Exception as exc: result=f"[079] Command failed: {type(exc).__name__}: {exc}"
